@@ -102,11 +102,12 @@ process.chdir(frontend); // vite.config.ts finds the ONNX runtime files from the
 const server = await createServer({ root: frontend, configFile: join(frontend, "vite.config.ts"), logLevel: "error", server: { port: 5299, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0].replace(/\/$/, "");
-const browser = await chromium.launch({ channel: "chrome", headless: true });
 const byIndex = new Map(queue.map((p, i) => [String(i), p]));
 const TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
 
+// every worker has a Chrome of its own: the pages of one Chrome on one site share a renderer process, so they would not run in parallel
 async function openPage() {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
   const context = await browser.newContext();
   await context.route("**/__model", (route) => route.fulfill({ path: MODEL, contentType: "application/octet-stream" }));
   await context.route("**/__img/*", (route) => {
@@ -151,19 +152,18 @@ async function worker(id) {
       failed += 1;
       appendFileSync(RESULTS, JSON.stringify({ path: p.path, folder: p.folder, error: String(e?.message ?? e).slice(0, 500) }) + "\n");
       console.log(`worker ${id}: ${p.path}: ${String(e?.message ?? e).split("\n")[0]}`);
-      await page.context().close().catch(() => {});
+      await page.context().browser().close().catch(() => {});
       page = await openPage();
     }
     finished += 1;
     if (finished % 50 === 0) progress();
   }
-  await page.context().close();
+  await page.context().browser().close();
 }
 
 const remaining = [...queue];
 await Promise.all(Array.from({ length: WORKERS }, (_, id) => worker(id)));
 progress();
-await browser.close();
 await server.close();
 console.log(`done: ${RESULTS}`);
 process.exit(0);

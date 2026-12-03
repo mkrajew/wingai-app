@@ -93,8 +93,14 @@ function comparePhoto(r) {
     newPair.set(j, { i, iou });
   }
   const bestIou = (d, others) => others.reduce((m, o) => Math.max(m, rotatedIou(d, o)), 0);
-  const lost = olds.flatMap((d, i) => (oldPair.has(i) ? [] : [{ i, conf: d.conf, bestIou: bestIou(d, news), det: d }]));
-  const gained = news.flatMap((d, j) => (newPair.has(j) ? [] : [{ j, conf: d.conf, bestIou: bestIou(d, olds), det: d }]));
+  // a detection without a pair that still covers a detection of the other version (IoU >= 0.5, which is paired with another one) is a
+  // second box on the same object: a duplicate that the other version does not have
+  const unpaired = (d, others) => {
+    const iou = bestIou(d, others);
+    return { conf: d.conf, bestIou: iou, dup: iou >= MATCH_IOU, det: d };
+  };
+  const lost = olds.flatMap((d, i) => (oldPair.has(i) ? [] : [unpaired(d, news)]));
+  const gained = news.flatMap((d, j) => (newPair.has(j) ? [] : [unpaired(d, olds)]));
   const deltas = [...oldPair].map(([i, { j, iou }]) => ({ i, j, iou, old: olds[i].conf, new: news[j].conf, delta: news[j].conf - olds[i].conf }));
 
   const mo = mainIndex(olds), mn = mainIndex(news);
@@ -108,7 +114,9 @@ function comparePhoto(r) {
     // the same object: the main detections are a pair (or overlap as much as a pair would)
     const samePair = oldPair.get(mo)?.j === mn;
     const kind = iou >= 0.9 ? "same" : samePair || iou >= MATCH_IOU ? "shifted" : "other";
-    main = { kind, iou, aiou, oldConf: olds[mo].conf, newConf: news[mn].conf, old: olds[mo], new: news[mn] };
+    // when the main detection is another object: is the old main one still found, and how sure
+    const oldMainNow = oldPair.has(mo) ? news[oldPair.get(mo).j].conf : null;
+    main = { kind, iou, aiou, oldConf: olds[mo].conf, newConf: news[mn].conf, old: olds[mo], new: news[mn], oldMainNow };
   }
   return { path: r.path, folder: r.folder, w: r.w, h: r.h, nOld: olds.length, nNew: news.length, lost, gained, deltas, main, ms: [r.old.ms, r.new.ms] };
 }
@@ -136,7 +144,7 @@ for (const p of photos) {
 
 function summarize(list) {
   const s = {
-    photos: list.length, old: 0, new: 0, fewer: 0, more: 0, lostPhotos: 0, lost: 0, gainedPhotos: 0, gained: 0,
+    photos: list.length, old: 0, new: 0, fewer: 0, more: 0, lostPhotos: 0, lost: 0, lostDup: 0, gainedPhotos: 0, gained: 0, gainedDup: 0,
     main: { same: 0, shifted: 0, other: 0, lost: 0, gained: 0, none: 0 }, pairs: 0, sumDelta: 0, drop05: 0, drop10: 0, maxDrop: 0,
     mainOld: 0, mainNew: 0, mainBoth: 0, msOld: 0, msNew: 0, big: 0,
   };
@@ -145,10 +153,12 @@ function summarize(list) {
     s.new += p.nNew;
     if (p.nNew < p.nOld) s.fewer += 1;
     if (p.nNew > p.nOld) s.more += 1;
-    if (p.lost.length) s.lostPhotos += 1;
-    s.lost += p.lost.length;
-    if (p.gained.length) s.gainedPhotos += 1;
-    s.gained += p.gained.length;
+    if (p.lost.some((d) => !d.dup)) s.lostPhotos += 1;
+    s.lost += p.lost.filter((d) => !d.dup).length;
+    s.lostDup += p.lost.filter((d) => d.dup).length;
+    if (p.gained.some((d) => !d.dup)) s.gainedPhotos += 1;
+    s.gained += p.gained.filter((d) => !d.dup).length;
+    s.gainedDup += p.gained.filter((d) => d.dup).length;
     s.main[p.main.kind] += 1;
     if (p.main.oldConf !== undefined && p.main.newConf !== undefined) {
       s.mainOld += p.main.oldConf;
@@ -182,20 +192,20 @@ out(
   `- model: \`detector.onnx\` sha256 ${meta.model.sha256}`,
   `- data: \`${meta.data}\`, ${photos.length} photos compared, ${errors.length} failed`,
   `- both versions are the app's own \`utils/yoloDetector.ts\`, run in Chrome without a window (bench/detector-regression.mjs); the detector keeps detections of 0.25 and more`,
-  `- detections are paired by the IoU of the rotated rectangles (>= ${MATCH_IOU}); "lost" = a detection of the old version without a pair (under 0.25 now or moved), "new" = one of the new version without a pair`,
+  `- detections are paired by the IoU of the rotated rectangles (>= ${MATCH_IOU}); "lost" = a detection of the old version without a pair and without any detection of the new version over it (under 0.25 now), "new" = the same the other way round; a box without a pair that lies over a paired one (IoU >= ${MATCH_IOU}) is a duplicate: a second box on the same object`,
   `- main detection = the most confident (what Process crops): "same" IoU >= 0.9, "shifted" the same object with IoU < 0.9, "other" another object`,
   "",
   "## Summary per folder",
   "",
-  "| folder | photos | > 640 px | detections old → new | photos fewer / more | photos with lost / new | lost / new detections | main same / shifted / other / lost / gained | mean main conf old → new | paired: mean Δconf, drops > 0.05 / > 0.1, worst | ms old → new |",
-  "|---|---:|---:|---|---|---|---|---|---|---|---|",
+  "| folder | photos | > 640 px | detections old → new | photos fewer / more | photos with lost / new | lost / new detections | duplicate boxes gone / new | main same / shifted / other / lost / gained | mean main conf old → new | paired: mean Δconf, drops > 0.05 / > 0.1, worst | ms old → new |",
+  "|---|---:|---:|---|---|---|---|---|---|---|---|---|",
 );
 const rows = [...groups.keys()].sort((a, b) => {
   const rank = (g) => (g.startsWith("pulawy") ? 0 : g.startsWith("skrzydełka") ? 1 : g.startsWith("skrzydła") ? 2 : 3);
   return rank(a) - rank(b) || a.localeCompare(b);
 });
 const row = (name, s) =>
-  `| ${name} | ${s.photos} | ${s.big} | ${s.old} → ${s.new} | ${s.fewer} / ${s.more} | ${s.lostPhotos} / ${s.gainedPhotos} | ${s.lost} / ${s.gained} | ${s.main.same} / ${s.main.shifted} / ${s.main.other} / ${s.main.lost} / ${s.main.gained} | ${s.mainBoth ? `${f3(s.mainOld / s.mainBoth)} → ${f3(s.mainNew / s.mainBoth)}` : "-"} | ${s.pairs ? `${s.sumDelta / s.pairs >= 0 ? "+" : ""}${f3(s.sumDelta / s.pairs)}, ${s.drop05} / ${s.drop10}, ${f3(s.maxDrop)}` : "-"} | ${s.photos ? `${Math.round(s.msOld / s.photos)} → ${Math.round(s.msNew / s.photos)}` : "-"} |`;
+  `| ${name} | ${s.photos} | ${s.big} | ${s.old} → ${s.new} | ${s.fewer} / ${s.more} | ${s.lostPhotos} / ${s.gainedPhotos} | ${s.lost} / ${s.gained} | ${s.lostDup} / ${s.gainedDup} | ${s.main.same} / ${s.main.shifted} / ${s.main.other} / ${s.main.lost} / ${s.main.gained} | ${s.mainBoth ? `${f3(s.mainOld / s.mainBoth)} → ${f3(s.mainNew / s.mainBoth)}` : "-"} | ${s.pairs ? `${s.sumDelta / s.pairs >= 0 ? "+" : ""}${f3(s.sumDelta / s.pairs)}, ${s.drop05} / ${s.drop10}, ${f3(s.maxDrop)}` : "-"} | ${s.photos ? `${Math.round(s.msOld / s.photos)} → ${Math.round(s.msNew / s.photos)}` : "-"} |`;
 for (const g of rows) out(row(g, summarize(groups.get(g))));
 const wingFolders = photos.filter((p) => p.folder.endsWith("-wing-images"));
 out(row("**all *-wing-images**", summarize(wingFolders)), row("**all**", summarize(photos)), "");
@@ -215,16 +225,19 @@ const section = (title, list, describe) => {
     out("");
   }
 };
-section("Photos where a detection disappeared", photos.filter((p) => p.lost.length), (p) => p.lost.map(det).join("; "));
+section("Photos where a detection disappeared", photos.filter((p) => p.lost.some((d) => !d.dup)), (p) => p.lost.filter((d) => !d.dup).map(det).join("; "));
 section(
   "Photos whose main detection moved or changed",
   photos.filter((p) => ["shifted", "other", "lost", "gained"].includes(p.main.kind)),
   (p) =>
     p.main.kind === "lost" || p.main.kind === "gained"
       ? `main ${p.main.kind} (conf ${f2(p.main.oldConf ?? p.main.newConf)})`
-      : `${p.main.kind}: IoU rotated ${f2(p.main.iou)}, axis-aligned ${f2(p.main.aiou)}, conf ${f2(p.main.oldConf)} → ${f2(p.main.newConf)}, centre moved ${Math.round(Math.hypot(p.main.old.cx - p.main.new.cx, p.main.old.cy - p.main.new.cy))} px`,
+      : `${p.main.kind}: IoU rotated ${f2(p.main.iou)}, axis-aligned ${f2(p.main.aiou)}, conf ${f2(p.main.oldConf)} → ${f2(p.main.newConf)}, centre moved ${Math.round(Math.hypot(p.main.old.cx - p.main.new.cx, p.main.old.cy - p.main.new.cy))} px` +
+        (p.main.kind === "other" ? (p.main.oldMainNow === null ? "; the old main detection is not found any more" : `; the old main detection is still found (conf ${f2(p.main.oldMainNow)})`) : ""),
 );
-section("Photos with a new detection", photos.filter((p) => p.gained.length), (p) => p.gained.map(det).join("; "));
+section("Photos with a new detection", photos.filter((p) => p.gained.some((d) => !d.dup)), (p) => `${p.gained.filter((d) => !d.dup).length} new: ` + p.gained.filter((d) => !d.dup).map((d) => f2(d.conf)).join(", "));
+section("Photos where a duplicate box disappeared or appeared", photos.filter((p) => p.lost.some((d) => d.dup) || p.gained.some((d) => d.dup)), (p) =>
+  [...p.lost.filter((d) => d.dup).map((d) => `gone: ${det(d)}`), ...p.gained.filter((d) => d.dup).map((d) => `new: ${det(d)}`)].join("; "));
 const drops = photos.flatMap((p) => p.deltas.filter((d) => d.delta < -0.1).map((d) => ({ p, d }))).sort((a, b) => a.d.delta - b.d.delta);
 out(`## Paired detections whose confidence fell by more than 0.1 (${drops.length})`, "");
 if (!drops.length) out("None.", "");
@@ -239,7 +252,7 @@ if (errors.length) {
 writeFileSync(REPORT, lines.join("\n"));
 const cases = photos
   .filter((p) => p.lost.length || p.gained.length || p.main.kind !== "same" && p.main.kind !== "none" || p.deltas.some((d) => d.delta < -0.1))
-  .map((p) => ({ path: p.path, w: p.w, h: p.h, lost: p.lost.map((l) => l.det), gained: p.gained.map((g) => g.det), main: p.main.kind }));
+  .map((p) => ({ path: p.path, w: p.w, h: p.h, lost: p.lost.map((l) => ({ ...l.det, dup: l.dup })), gained: p.gained.map((g) => ({ ...g.det, dup: g.dup })), main: p.main.kind }));
 writeFileSync(join(OUT, "cases.json"), JSON.stringify({ data: meta.data, cases }, null, 1));
 console.log(`${photos.length} photos, ${errors.length} failed; report: ${REPORT}; ${cases.length} cases in ${join(OUT, "cases.json")}`);
 if (!existsSync(REPORT)) process.exit(1);

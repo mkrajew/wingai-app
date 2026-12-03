@@ -4,7 +4,8 @@
 
 Reads <out>/cases.json (written by bench/detector-compare.mjs). kind is "gained" (default) or "lost". For every such detection it cuts
 the photo around it (with a margin), draws the detection (green: new version, red: old version) and puts the crops on contact
-sheets <out>/crops-<kind>-NN.jpg, 4 x 4 crops of 360 px, each with its number; <out>/crops-<kind>.txt says which photo a number is.
+sheets <out>/crops-<kind>-NN.jpg, 4 x 4 crops of 360 px, each with its number and confidence ("dup": a second box over an object that
+both versions found); <out>/crops-<kind>.txt says which photo a number is.
 """
 import json
 import sys
@@ -47,10 +48,12 @@ for case in cases["cases"]:
         tile = np.full((CELL, CELL, 3), 255, np.uint8)
         tile[: crop.shape[0], : crop.shape[1]] = crop
         n = len(tiles)
-        cv2.putText(tile, f"{n} {d['conf']:.2f}", (6, CELL - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 4)
-        cv2.putText(tile, f"{n} {d['conf']:.2f}", (6, CELL - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+        # a duplicate is a second box over an object that both versions found
+        label = f"{n} {d['conf']:.2f}{' dup' if d.get('dup') else ''}"
+        cv2.putText(tile, label, (6, CELL - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 4)
+        cv2.putText(tile, label, (6, CELL - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
         tiles.append(tile)
-        index.append(f"{n}\t{d['conf']:.3f}\t{case['path']}\t({round(d['cx'])}, {round(d['cy'])})")
+        index.append(f"{n}\t{d['conf']:.3f}{' dup' if d.get('dup') else ''}\t{case['path']}\t({round(d['cx'])}, {round(d['cy'])})")
 
 for s in range(0, len(tiles), COLS * ROWS):
     chunk = tiles[s : s + COLS * ROWS]
