@@ -4,7 +4,7 @@ The web application of WingAI, written in React and TypeScript and built with [V
 
 ## What it does
 
-- **Upload** of many `.png` and `.jpg` photos at once, with thumbnails.
+- **Upload** of many `.png`, `.jpg`, `.webp`, `.bmp`, `.gif` (first frame) and `.avif` photos at once, with thumbnails. Every format other than PNG is converted to PNG before it is sent to the backend.
 - **Wing detection** in the browser, when the detector is provided: every wing is found as a rotated box, cropped and turned horizontal. A photo with several wings can be split into separate images.
 - **Orientation:** all wings can be turned to one side, upright. The browser reads the pose of each wing from its pixels, so it can turn the wing before the request.
 - **Landmark prediction** by the backend, with a choice of the `precise` or the `rotation` model.

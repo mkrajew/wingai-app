@@ -48,7 +48,7 @@ WingAI runs online at **https://wingai.ii.pw.edu.pl**, with no installation and 
 
 ## Features
 
-- **Batch upload.** Drop `.png` and `.jpg` photos into the page and process them together.
+- **Batch upload.** Drop `.png`, `.jpg`, `.webp`, `.bmp`, `.gif` (first frame) and `.avif` photos into the page and process them together; each is converted to PNG.
 - **Wing detection (optional).** A YOLO detector runs in your browser through ONNX Runtime Web. It finds each wing as a rotated box and crops it, turned so that the wing lies horizontal. A photo with several wings is split into separate images. Each image has skip, flip and rotate controls.
 - **Two landmark models.** `precise` reads wings that lie upright with their base on the right. `rotation` handles wings in any pose. A switch in the header selects the model.
 - **Orientation.** Pick a side and WingAI turns every wing to it, upright. It mirrors wings of the other handedness and turns wings that lie upside down, so a whole sample consists of left wings or of right wings, all in the same pose. The browser reads how a wing lies from the pixels of its picture and turns the picture before the backend sees it. This is what lets the `precise` model work with the right orientation. A wing whose pose the pixels do not show with confidence is left as it is. With the `rotation` model the answer of the backend is still checked afterwards. Keeping the original orientation changes nothing.

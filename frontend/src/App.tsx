@@ -12,7 +12,8 @@ import { detectFromUrl } from "./utils/yoloDetector";
 import type { Detection } from "./utils/yoloDetector";
 import {
   fileKey,
-  isJpegFile,
+  isPngFile,
+  needsPngConversion,
   toPngFilename,
   toDwPngFilename,
   renamedFilename,
@@ -355,7 +356,9 @@ function App() {
     transformingRef.current.add(filename);
     setTransformingFiles((prev) => new Set(prev).add(filename));
 
-    const mimeType = image.file.type || "image/jpeg";
+    // A JPEG stays a JPEG. canvas.toBlob does not write every format (BMP, GIF, AVIF, and WebP in some browsers),
+    // so the other pictures become a lossless PNG; the name is made *.png when the picture is processed.
+    const mimeType = (image.file.type || "image/jpeg") === "image/jpeg" ? "image/jpeg" : "image/png";
     const quality = mimeType === "image/jpeg" ? 0.95 : undefined;
 
     try {
@@ -546,7 +549,7 @@ function App() {
     );
   }
 
-  async function convertJpegToPng(file: File, targetName: string) {
+  async function convertToPng(file: File, targetName: string) {
     const url = URL.createObjectURL(file);
     try {
       const img = await loadImage(url);
@@ -566,12 +569,14 @@ function App() {
     }
   }
 
-  async function normalizeJpegToPng(image: ImageFile) {
-    if (!isJpegFile(image.file)) return image;
+  // Every picture that is not a PNG (JPEG, WebP, BMP, GIF, AVIF) becomes one, so that the backend, the *.dw.png export
+  // and the names see only PNG files. A GIF gives its first frame.
+  async function normalizeToPng(image: ImageFile) {
+    if (!needsPngConversion(image.file)) return image;
     const nextFilename = toPngFilename(image.filename);
-    if (image.file.type === "image/png") {
-      // A crop is already a PNG but keeps the name of its photo (*.JPG), which is what isJpegFile looks
-      // at. Encoding it again would give the same pixels, so only the name changes.
+    if (isPngFile(image.file)) {
+      // A crop is already a PNG but keeps the name of its photo (*.JPG, *.webp, ...). Encoding it again would give
+      // the same pixels, so only the name changes.
       return {
         ...image,
         filename: nextFilename,
@@ -582,7 +587,7 @@ function App() {
       };
     }
     try {
-      const pngFile = await convertJpegToPng(image.file, nextFilename);
+      const pngFile = await convertToPng(image.file, nextFilename);
       const nextPreviewUrl = URL.createObjectURL(pngFile);
       // Note: the original previewUrl is intentionally NOT revoked here — it is
       // kept alive in the upload snapshot so "Edit" can restore the originals.
@@ -593,7 +598,7 @@ function App() {
         previewUrl: nextPreviewUrl,
       };
     } catch (error) {
-      console.warn("Failed to convert JPEG to PNG.", image.filename, error);
+      console.warn("Failed to convert the image to PNG.", image.filename, error);
       return image;
     }
   }
@@ -702,7 +707,7 @@ function App() {
   }
 
   // A picture that was not cropped (a wing that is already cut, or a photo without a detection) is read the same way. It is
-  // turned, and saved as a PNG (a JPEG is converted in the same step), only when it has to be turned. Otherwise it stays as it is.
+  // turned, and saved as a PNG (a JPEG or another format is converted in the same step), only when it has to be turned. Otherwise it stays as it is.
   async function orientUncropped(
     image: ImageFile,
     wanted: WingSide,
@@ -774,7 +779,7 @@ function App() {
         reading = oriented.reading;
         if (signal.aborted) throw signal.reason;
       }
-      const normalized = await normalizeJpegToPng(prepared);
+      const normalized = await normalizeToPng(prepared);
       if (normalized.previewUrl !== prepared.previewUrl) {
         made.push(normalized.previewUrl);
       }

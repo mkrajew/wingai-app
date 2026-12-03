@@ -8,8 +8,16 @@
 export const fileKey = (file: File) =>
   `${file.name}|${file.size}|${file.lastModified}`;
 
-export const isJpegFile = (file: File) =>
-  file.type === "image/jpeg" || /\.jpe?g$/i.test(file.name);
+/** A file that holds a PNG: by its type, or by its name when the browser gave it no type. */
+export const isPngFile = (file: File) =>
+  file.type === "image/png" || (!file.type && /\.png$/i.test(file.name));
+
+/**
+ * A file that is not yet a PNG with a *.png name. The rest of the program sees only PNG files, so every other
+ * format (JPEG, WebP, BMP, GIF, AVIF) is converted, and a PNG with another name (a crop of a *.JPG) is renamed.
+ */
+export const needsPngConversion = (file: File) =>
+  !isPngFile(file) || !/\.png$/i.test(file.name);
 
 export const toPngFilename = (name: string) => {
   const trimmed = name.trim();

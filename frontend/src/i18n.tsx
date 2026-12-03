@@ -133,7 +133,7 @@ const en: Translations = {
 
   dropFilesHere: "Drop files here...",
   dragPhotosHere: "Drag photos here or click to select",
-  supportedFormats: "Supported formats: .png, .jpg",
+  supportedFormats: "Supported formats: .png, .jpg, .webp, .bmp, .gif, .avif",
 
   uploadedImages: (n) => `Uploaded ${n} ${n === 1 ? "image" : "images"}:`,
   typeToFilter: "Type to filter...",
@@ -209,7 +209,7 @@ preview: "Preview",
     {
       step: "Upload images",
       detail:
-        "Drag & drop or click to select images. Supported formats: JPEG and PNG.",
+        "Drag & drop or click to select images. Supported formats: PNG, JPEG, WebP, BMP, GIF (first frame) and AVIF.",
     },
     {
       step: "Load the detection model",
@@ -298,7 +298,7 @@ const pl: Translations = {
 
   dropFilesHere: "Upuść pliki tutaj...",
   dragPhotosHere: "Przeciągnij zdjęcia tutaj lub kliknij, aby wybrać",
-  supportedFormats: "Obsługiwane formaty: .png, .jpg",
+  supportedFormats: "Obsługiwane formaty: .png, .jpg, .webp, .bmp, .gif, .avif",
 
   uploadedImages: (n) => {
     if (n === 1) return "Wgrano 1 zdjęcie:";
@@ -378,7 +378,7 @@ preview: "Podgląd",
     {
       step: "Prześlij zdjęcia",
       detail:
-        "Przeciągnij i upuść zdjęcia lub kliknij, aby je wybrać. Obsługiwane formaty: JPEG i PNG.",
+        "Przeciągnij i upuść zdjęcia lub kliknij, aby je wybrać. Obsługiwane formaty: PNG, JPEG, WebP, BMP, GIF (pierwsza klatka) i AVIF.",
     },
     {
       step: "Załaduj model wykrywania",
