@@ -32,13 +32,20 @@ async function init(modelUrl: string, versions: Record<string, string>): Promise
 
 /** Runs every detector on the photo at `url` and gives its detections (the detector keeps those of 0.25 and more). */
 async function run(url: string) {
+  const t0 = performance.now();
   const blob = await (await fetch(url)).blob();
+  const fetched = performance.now();
   const objectUrl = URL.createObjectURL(blob);
   try {
     const img = new Image();
     img.src = objectUrl;
     await img.decode();
-    const out: Record<string, unknown> = { w: img.naturalWidth, h: img.naturalHeight };
+    const out: Record<string, unknown> = {
+      w: img.naturalWidth,
+      h: img.naturalHeight,
+      fetchMs: Math.round(fetched - t0),
+      decodeMs: Math.round(performance.now() - fetched),
+    };
     for (const [name, detector] of detectors) {
       const t0 = performance.now();
       const dets = await detector.detectFromUrl(objectUrl);

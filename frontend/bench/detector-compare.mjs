@@ -132,7 +132,12 @@ const meta = JSON.parse(readFileSync(join(OUT, "meta.json"), "utf8"));
 const latest = new Map();
 for (const line of readFileSync(join(OUT, "results.jsonl"), "utf8").split("\n")) {
   if (!line.trim()) continue;
-  const r = JSON.parse(line);
+  let r;
+  try {
+    r = JSON.parse(line);
+  } catch {
+    continue; // half a line left by a run that was stopped
+  }
   if (!r.error || !latest.has(r.path) || latest.get(r.path).error) latest.set(r.path, r);
 }
 if (AREA_BELOW !== null) {

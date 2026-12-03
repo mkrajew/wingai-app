@@ -9,7 +9,7 @@
 // Needs the npm packages of the frontend (playwright-core included) and Google Chrome.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -85,9 +85,17 @@ writeFileSync(metaFile, JSON.stringify({ ...meta, folders: FOLDERS }, null, 1));
 
 const done = new Set();
 if (existsSync(RESULTS)) {
-  for (const line of readFileSync(RESULTS, "utf8").split("\n")) {
+  const text = readFileSync(RESULTS, "utf8");
+  // a run that was stopped can leave half a line: it is skipped, and the next line starts on a line of its own
+  if (text && !text.endsWith("\n")) writeFileSync(RESULTS, "\n", { flag: "a" });
+  for (const line of text.split("\n")) {
     if (!line.trim()) continue;
-    const r = JSON.parse(line);
+    let r;
+    try {
+      r = JSON.parse(line);
+    } catch {
+      continue;
+    }
     if (!r.error) done.add(r.path);
   }
 }
@@ -95,26 +103,48 @@ const queue = photos.filter((p) => !done.has(p.path)).slice(0, LIMIT);
 console.log(`old ${OLD_REV} ${oldSha.slice(0, 12)}, new HEAD ${newSha.slice(0, 12)}${dirty ? " + changes in frontend/src" : ""}, model sha256 ${modelSha.slice(0, 12)}`);
 console.log(`${photos.length} photos in ${FOLDERS.length} folders, ${done.size} done, ${queue.length} to go, ${WORKERS} workers`);
 if (!queue.length) process.exit(0);
+// One stream, open for the whole run. appendFileSync closes the file after every line, and the virus scanner then reads the
+// whole file again: once the results were 10 MB, that blocked the process for seconds on every photo.
+const results = createWriteStream(RESULTS, { flags: "a" });
+const write = (record) => results.write(JSON.stringify(record) + "\n");
 
 // ─── Vite and Chrome ─────────────────────────────────────────────────────────
 
 process.chdir(frontend); // vite.config.ts finds the ONNX runtime files from the working directory
-const server = await createServer({ root: frontend, configFile: join(frontend, "vite.config.ts"), logLevel: "error", server: { port: 5299, strictPort: false } });
-await server.listen();
-const base = server.resolvedUrls.local[0].replace(/\/$/, "");
 const byIndex = new Map(queue.map((p, i) => [String(i), p]));
 const TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
+// The photos and the model are served by Vite itself, ahead of its own middlewares. Requests intercepted by Playwright
+// (page.route) stalled for up to 20 s once a dozen Chrome instances ran at once, and the run slowed down to a tenth while the CPU idled.
+function send(res, file, type) {
+  res.setHeader("Content-Type", type);
+  res.setHeader("Cache-Control", "no-store");
+  createReadStream(file).on("error", () => res.writeHead(500).end()).pipe(res);
+}
+const servePhotos = {
+  name: "detector-regression-files",
+  configureServer(s) {
+    s.middlewares.use("/__model", (_req, res) => send(res, MODEL, "application/octet-stream"));
+    s.middlewares.use("/__img", (req, res) => {
+      const p = byIndex.get((req.url ?? "").split("?")[0].replace(/^\//, ""));
+      if (!p) return res.writeHead(404).end();
+      send(res, p.abs, TYPES[extname(p.abs).toLowerCase()]);
+    });
+  },
+};
+const server = await createServer({
+  root: frontend,
+  configFile: join(frontend, "vite.config.ts"),
+  plugins: [servePhotos],
+  logLevel: "error",
+  server: { port: 5299, strictPort: false },
+});
+await server.listen();
+const base = server.resolvedUrls.local[0].replace(/\/$/, "");
 
 // every worker has a Chrome of its own: the pages of one Chrome on one site share a renderer process, so they would not run in parallel
 async function openPage() {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   const context = await browser.newContext();
-  await context.route("**/__model", (route) => route.fulfill({ path: MODEL, contentType: "application/octet-stream" }));
-  await context.route("**/__img/*", (route) => {
-    const p = byIndex.get(new URL(route.request().url()).pathname.split("/").pop());
-    if (!p) return route.fulfill({ status: 404 });
-    return route.fulfill({ path: p.abs, contentType: TYPES[extname(p.abs).toLowerCase()] });
-  });
   const page = await context.newPage();
   await page.goto(`${base}/bench/detector.html`);
   await page.waitForFunction(() => "bench" in window, null, { timeout: 120000 });
@@ -153,11 +183,12 @@ async function worker(id) {
     const p = remaining.shift();
     if (!p) break;
     try {
+      const t0 = Date.now();
       const r = await withTimeout(page.evaluate((u) => window.bench.run(u), `/__img/${i}`), 600000);
-      appendFileSync(RESULTS, JSON.stringify({ path: p.path, folder: p.folder, ...r }) + "\n");
+      write({ path: p.path, folder: p.folder, ...r, wallMs: Date.now() - t0 });
     } catch (e) {
       failed += 1;
-      appendFileSync(RESULTS, JSON.stringify({ path: p.path, folder: p.folder, error: String(e?.message ?? e).slice(0, 500) }) + "\n");
+      write({ path: p.path, folder: p.folder, error: String(e?.message ?? e).slice(0, 500) });
       console.log(`worker ${id}: ${p.path}: ${String(e?.message ?? e).split("\n")[0]}`);
       await page.context().browser().close().catch(() => {});
       page = await openPage();
@@ -172,5 +203,6 @@ const remaining = [...queue];
 await Promise.all(Array.from({ length: WORKERS }, (_, id) => worker(id)));
 progress();
 await server.close();
+await new Promise((resolve) => results.end(resolve));
 console.log(`done: ${RESULTS}`);
 process.exit(0);

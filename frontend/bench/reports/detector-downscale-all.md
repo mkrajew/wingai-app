@@ -1,0 +1,542 @@
+# Detector: bilinear vs area shrinking, regression over all photos
+
+- old: `main` 86c75d15ed34 (bilinear, as Ultralytics); new: 90141ffc6999 (frontend/src tree 84435e1fa204; shrinking by areas)
+- model: `detector.onnx` sha256 ba453a597e59cf5f91855e854159bf7ea728e5c59f8ebc83630cd42f7d1c499d
+- data: `bees/data/raw`, 27816 photos compared, 0 failed
+- both versions are the app's own `utils/yoloDetector.ts`, run in Chrome without a window (bench/detector-regression.mjs); the detector keeps detections of 0.25 and more
+- detections are paired by the IoU of the rotated rectangles (>= 0.5); "lost" = a detection of the old version without a pair and without any detection of the new version over it (under 0.25 now), "new" = the same the other way round; a box without a pair that lies over a paired one (IoU >= 0.5) is a duplicate: a second box on the same object
+- main detection = the most confident (what Process crops): "same" IoU >= 0.9, "shifted" the same object with IoU < 0.9, "other" another object
+
+## Summary per folder
+
+| folder | photos | > 640 px | detections old → new | photos fewer / more | photos with lost / new | lost / new detections | duplicate boxes gone / new | main same / shifted / other / lost / gained | mean main conf old → new | paired: mean Δconf, drops > 0.05 / > 0.1, worst | ms old → new |
+|---|---:|---:|---|---|---|---|---|---|---|---|---|
+| pulawy | 1054 | 1054 | 1088 → 1582 | 3 / 43 | 0 / 42 | 0 / 496 | 3 / 1 | 1019 / 0 / 16 / 0 / 19 | 0.974 → 0.986 | +0.032, 7 / 4, -0.415 | 780 → 771 |
+| skrzydełka 2026 świętokrzyskie (.dw.png) | 42 | 42 | 74 → 75 | 1 / 2 | 0 / 1 | 0 / 1 | 1 / 1 | 42 / 0 / 0 / 0 / 0 | 0.990 → 0.987 | -0.010, 6 / 3, -0.470 | 1325 → 1595 |
+| skrzydełka 2026 świętokrzyskie (JPG) | 45 | 45 | 76 → 77 | 2 / 3 | 1 / 3 | 1 / 3 | 1 / 0 | 45 / 0 / 0 / 0 / 0 | 0.990 → 0.990 | -0.000, 4 / 3, -0.238 | 1335 → 1531 |
+| skrzydła-BM (.dw.png) | 125 | 125 | 125 → 126 | 0 / 1 | 0 / 0 | 0 / 0 | 0 / 1 | 125 / 0 / 0 / 0 / 0 | 0.985 → 0.986 | +0.001, 1 / 0, -0.069 | 1272 → 1578 |
+| skrzydła-BM (JPG) | 69 | 65 | 66 → 66 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 65 / 0 / 0 / 0 / 0 | 0.988 → 0.987 | +0.001, 0 / 0, -0.009 | 1070 → 1470 |
+| AT-wing-images (.dw.png) | 198 | 198 | 198 → 200 | 0 / 2 | 0 / 0 | 0 / 0 | 0 / 2 | 198 / 0 / 0 / 0 / 0 | 0.990 → 0.988 | -0.002, 2 / 2, -0.219 | 713 → 738 |
+| ES-wing-images (.dw.png) | 2563 | 2562 | 2579 → 2575 | 10 / 6 | 0 / 0 | 0 / 0 | 10 / 6 | 2563 / 0 / 0 / 0 / 0 | 0.987 → 0.987 | +0.000, 16 / 13, -0.523 | 745 → 742 |
+| GR-wing-images (.dw.png) | 1444 | 1444 | 1457 → 1454 | 11 / 8 | 7 / 4 | 7 / 4 | 4 / 4 | 1430 / 0 / 0 / 7 / 4 | 0.959 → 0.958 | +0.000, 32 / 15, -0.379 | 1045 → 1030 |
+| HR-wing-images (.dw.png) | 6103 | 6102 | 6131 → 6124 | 14 / 7 | 0 / 1 | 0 / 1 | 14 / 6 | 6102 / 0 / 0 / 0 / 1 | 0.986 → 0.986 | +0.000, 33 / 27, -0.429 | 1093 → 1060 |
+| HU-wing-images (.dw.png) | 426 | 426 | 428 → 429 | 0 / 1 | 0 / 0 | 0 / 0 | 0 / 1 | 426 / 0 / 0 / 0 / 0 | 0.987 → 0.986 | -0.002, 7 / 4, -0.400 | 1099 → 1049 |
+| MD-wing-images (.dw.png) | 263 | 263 | 263 → 263 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 263 / 0 / 0 / 0 / 0 | 0.988 → 0.989 | +0.000, 0 / 0, -0.048 | 1090 → 1054 |
+| ME-wing-images (.dw.png) | 300 | 300 | 352 → 344 | 18 / 11 | 14 / 7 | 16 / 8 | 4 / 4 | 299 / 0 / 1 / 0 / 0 | 0.989 → 0.988 | -0.000, 13 / 8, -0.240 | 1122 → 1232 |
+| PL-wing-images (.dw.png) | 5955 | 5922 | 6006 → 6011 | 19 / 24 | 0 / 2 | 0 / 2 | 19 / 22 | 5953 / 0 / 0 / 0 / 2 | 0.984 → 0.984 | +0.000, 74 / 42, -0.501 | 985 → 939 |
+| PT-wing-images (.dw.png) | 960 | 960 | 962 → 965 | 1 / 4 | 0 / 0 | 0 / 0 | 1 / 4 | 960 / 0 / 0 / 0 / 0 | 0.988 → 0.988 | -0.001, 6 / 6, -0.546 | 794 → 708 |
+| RO-wing-images (.dw.png) | 6498 | 6498 | 6546 → 6546 | 20 / 20 | 0 / 0 | 0 / 0 | 20 / 20 | 6495 / 0 / 0 / 0 / 0 | 0.986 → 0.986 | -0.000, 56 / 38, -0.532 | 704 → 690 |
+| RS-wing-images (.dw.png) | 299 | 299 | 365 → 361 | 11 / 8 | 9 / 4 | 10 / 4 | 2 / 4 | 299 / 0 / 0 / 0 / 0 | 0.987 → 0.986 | +0.001, 18 / 11, -0.651 | 970 → 1043 |
+| SI-wing-images (.dw.png) | 835 | 834 | 839 → 842 | 2 / 5 | 0 / 0 | 0 / 0 | 2 / 5 | 835 / 0 / 0 / 0 / 0 | 0.983 → 0.983 | +0.000, 12 / 7, -0.341 | 964 → 993 |
+| TR-wing-images (.dw.png) | 637 | 637 | 646 → 646 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 637 / 0 / 0 / 0 / 0 | 0.988 → 0.989 | +0.001, 2 / 2, -0.330 | 1106 → 1172 |
+| **all *-wing-images** | 26481 | 26445 | 26772 → 26760 | 106 / 96 | 30 / 18 | 33 / 19 | 76 / 78 | 26460 / 0 / 1 / 7 / 7 | 0.984 → 0.984 | +0.000, 271 / 175, -0.651 | 919 → 896 |
+| **all** | 27816 | 27776 | 28201 → 28686 | 112 / 145 | 31 / 64 | 34 / 519 | 81 / 81 | 27756 / 0 / 17 / 7 / 26 | 0.984 → 0.985 | +0.001, 289 / 185, -0.651 | 917 → 898 |
+
+Paired detections: 28086, 1.0% lose more than 0.05 of confidence. Photos with fewer detections: 112 (0.4%); with more: 145 (0.5%).
+
+## Photos where a detection disappeared (31)
+
+- `skrzydełka 2026 świętokrzyskie/IMG_6488.JPG` (5184×3456, 3 → 2): 0.29 at (315, 3248) 705×386, best IoU with the other version 0.00
+- `GR-wing-images/GR-0043-2004-KR-XA-09-1.dw.png` (768×576, 1 → 0): 0.30 at (385, 261) 762×349, best IoU with the other version 0.00
+- `GR-wing-images/GR-0085-2004-TR-XN-01-1.dw.png` (768×576, 1 → 0): 0.25 at (370, 273) 763×330, best IoU with the other version 0.00
+- `GR-wing-images/GR-0096-2005-TR-006-6.dw.png` (768×576, 1 → 0): 0.31 at (367, 262) 783×345, best IoU with the other version 0.00
+- `GR-wing-images/GR-0102-2005-TR-012-4.dw.png` (768×576, 1 → 0): 0.70 at (368, 303) 784×340, best IoU with the other version 0.00
+- `GR-wing-images/GR-0160-2005-TR-074-1.dw.png` (768×576, 1 → 0): 0.41 at (391, 259) 766×333, best IoU with the other version 0.00
+- `GR-wing-images/GR-0164-2005-TR-078-1.dw.png` (768×576, 1 → 0): 0.29 at (388, 265) 782×348, best IoU with the other version 0.00
+- `GR-wing-images/GR-0235-2005-TR-153-5.dw.png` (768×576, 1 → 0): 0.68 at (392, 303) 761×338, best IoU with the other version 0.00
+- `ME-wing-images/ME-0001-000309.dw.png` (2272×1704, 2 → 1): 0.28 at (390, 1007) 1802×791, best IoU with the other version 0.07
+- `ME-wing-images/ME-0002-000316.dw.png` (2272×1704, 3 → 1): 0.29 at (1226, 1293) 1926×885, best IoU with the other version 0.00; 0.28 at (1179, 1307) 1926×904, best IoU with the other version 0.00
+- `ME-wing-images/ME-0003-000343.dw.png` (2272×1704, 2 → 1): 0.34 at (1395, 1254) 1823×710, best IoU with the other version 0.01
+- `ME-wing-images/ME-0003-000341.dw.png` (2272×1704, 2 → 1): 0.27 at (1283, 1286) 1867×815, best IoU with the other version 0.00
+- `ME-wing-images/ME-0004-000358.dw.png` (2272×1704, 2 → 1): 0.34 at (492, 1143) 1949×798, best IoU with the other version 0.05
+- `ME-wing-images/ME-0005-000366.dw.png` (2272×1704, 2 → 1): 0.27 at (1179, 1351) 1793×784, best IoU with the other version 0.00
+- `ME-wing-images/ME-0007-000399.dw.png` (2272×1704, 2 → 1): 0.39 at (1229, 1306) 1891×840, best IoU with the other version 0.01
+- `ME-wing-images/ME-0009-000424.dw.png` (2272×1704, 2 → 1): 0.34 at (1495, 1139) 1920×760, best IoU with the other version 0.03
+- `ME-wing-images/ME-0010-000443.dw.png` (2272×1704, 3 → 1): 0.30 at (1226, 1331) 1810×774, best IoU with the other version 0.01; 0.27 at (1184, 1338) 1795×802, best IoU with the other version 0.01
+- `ME-wing-images/ME-0011-000457.dw.png` (2272×1704, 2 → 1): 0.33 at (385, 992) 1818×813, best IoU with the other version 0.08
+- `ME-wing-images/ME-0014-000509.dw.png` (2272×1704, 2 → 1): 0.27 at (1180, 1349) 1816×781, best IoU with the other version 0.00
+- `ME-wing-images/ME-0017-000549.dw.png` (2272×1704, 2 → 1): 0.33 at (391, 1053) 1813×739, best IoU with the other version 0.04
+- `ME-wing-images/ME-0019-000574.dw.png` (2272×1704, 2 → 1): 0.46 at (1287, 1346) 1841×737, best IoU with the other version 0.04
+- `ME-wing-images/ME-0019-000577.dw.png` (2272×1704, 2 → 1): 0.32 at (1234, 1366) 1784×726, best IoU with the other version 0.01
+- `RS-wing-images/RS-0003-000042.dw.png` (2272×1704, 2 → 1): 0.27 at (547, 1043) 1812×775, best IoU with the other version 0.11
+- `RS-wing-images/RS-0008-000115.dw.png` (2272×1704, 3 → 1): 0.26 at (1242, 1359) 1810×775, best IoU with the other version 0.00; 0.25 at (1291, 1348) 1809×766, best IoU with the other version 0.00
+- `RS-wing-images/RS-0008-000113.dw.png` (2272×1704, 2 → 1): 0.25 at (1287, 1339) 1783×786, best IoU with the other version 0.00
+- `RS-wing-images/RS-0009-000127.dw.png` (2272×1704, 2 → 1): 0.31 at (562, 1059) 1873×779, best IoU with the other version 0.08
+- `RS-wing-images/RS-0010-000149.dw.png` (2272×1704, 2 → 1): 0.27 at (559, 1051) 1951×806, best IoU with the other version 0.06
+- `RS-wing-images/RS-0010-000150.dw.png` (2272×1704, 3 → 2): 0.26 at (1233, 1339) 1794×858, best IoU with the other version 0.29
+- `RS-wing-images/RS-0011-000154.dw.png` (2272×1704, 2 → 1): 0.27 at (1457, 1188) 1910×804, best IoU with the other version 0.01
+- `RS-wing-images/RS-0013-000185.dw.png` (2272×1704, 2 → 1): 0.27 at (1446, 1193) 1878×771, best IoU with the other version 0.02
+- `RS-wing-images/RS-0012-000180.dw.png` (2272×1704, 2 → 1): 0.26 at (384, 952) 1785×785, best IoU with the other version 0.06
+
+## Photos whose main detection moved or changed (50)
+
+- `pulawy/01_00_01/01_00_22/01_00_574.png` (5782×3946, 0 → 12): main gained (conf 0.81)
+- `pulawy/01_00_01/01_00_22/01_00_587.png` (5782×3946, 0 → 13): main gained (conf 0.87)
+- `pulawy/01_00_01/01_00_23/01_00_602.png` (5782×3946, 0 → 9): main gained (conf 0.76)
+- `pulawy/01_00_01/01_00_23/01_00_614.png` (5782×3946, 0 → 14): main gained (conf 0.72)
+- `pulawy/01_00_01/01_00_24/01_00_629.png` (5782×3946, 3 → 14): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.46 → 0.94, centre moved 2164 px; the old main detection is still found (conf 0.89)
+- `pulawy/01_00_01/01_00_24/01_00_644.png` (5782×3946, 11 → 14): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.78 → 0.95, centre moved 3120 px; the old main detection is still found (conf 0.94)
+- `pulawy/01_00_01/01_00_25/01_00_660.png` (5782×3946, 0 → 15): main gained (conf 0.77)
+- `pulawy/01_00_01/01_00_25/01_00_672.png` (5782×3946, 1 → 13): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.28 → 0.82, centre moved 1309 px; the old main detection is still found (conf 0.57)
+- `pulawy/01_00_01/01_00_26/01_00_692.png` (5782×3946, 0 → 15): main gained (conf 0.75)
+- `pulawy/01_00_01/01_00_27/01_00_708.png` (5782×3946, 0 → 13): main gained (conf 0.91)
+- `pulawy/01_00_01/01_00_27/01_00_718.png` (5782×3946, 0 → 14): main gained (conf 0.89)
+- `pulawy/01_00_01/01_00_28/01_00_748.png` (5782×3946, 2 → 12): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.39 → 0.91, centre moved 2208 px; the old main detection is still found (conf 0.87)
+- `pulawy/01_00_01/01_00_29/01_00_773.png` (5782×3946, 1 → 14): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.32 → 0.94, centre moved 1314 px; the old main detection is still found (conf 0.81)
+- `pulawy/01_00_01/01_00_30/01_00_784.png` (5782×3946, 0 → 10): main gained (conf 0.91)
+- `pulawy/01_00_01/01_00_30/01_00_794.png` (5782×3946, 0 → 15): main gained (conf 0.92)
+- `pulawy/01_00_01/01_00_31/01_00_824.png` (5782×3946, 0 → 15): main gained (conf 0.86)
+- `pulawy/01_00_01/01_00_32/01_00_838.png` (5782×3946, 0 → 11): main gained (conf 0.87)
+- `pulawy/01_00_01/01_00_32/01_00_849.png` (5782×3946, 2 → 13): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.29 → 0.92, centre moved 3975 px; the old main detection is still found (conf 0.82)
+- `pulawy/01_00_01/01_00_33/01_00_862.png` (5782×3946, 0 → 15): main gained (conf 0.87)
+- `pulawy/01_00_01/01_00_33/01_00_877.png` (5782×3946, 0 → 11): main gained (conf 0.90)
+- `pulawy/01_00_01/01_00_34/01_00_892.png` (5782×3946, 0 → 8): main gained (conf 0.86)
+- `pulawy/01_00_01/01_00_34/01_00_897.png` (5782×3946, 0 → 14): main gained (conf 0.88)
+- `pulawy/01_00_01/01_00_35/01_00_913.png` (5782×3946, 3 → 15): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.69 → 0.95, centre moved 2154 px; the old main detection is still found (conf 0.94)
+- `pulawy/01_00_01/01_00_36/01_00_942.png` (5782×3946, 0 → 13): main gained (conf 0.83)
+- `pulawy/01_00_01/01_00_36/01_00_954.png` (5782×3946, 0 → 13): main gained (conf 0.81)
+- `pulawy/01_00_01/01_00_37/01_00_970.png` (5782×3946, 4 → 15): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.45 → 0.92, centre moved 1689 px; the old main detection is still found (conf 0.79)
+- `pulawy/01_00_01/01_00_37/01_00_986.png` (5782×3946, 8 → 13): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.77 → 0.96, centre moved 2213 px; the old main detection is still found (conf 0.94)
+- `pulawy/01_00_01/01_00_38/01_00_1000.png` (5782×3946, 0 → 15): main gained (conf 0.88)
+- `pulawy/01_00_01/01_00_38/01_00_1014.png` (5782×3946, 1 → 14): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.60 → 0.94, centre moved 1781 px; the old main detection is still found (conf 0.93)
+- `pulawy/01_00_01/01_00_39/01_00_1027.png` (5782×3946, 1 → 15): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.29 → 0.92, centre moved 2147 px; the old main detection is still found (conf 0.86)
+- `pulawy/01_00_01/01_00_40/01_00_1054.png` (5782×3946, 2 → 14): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.48 → 0.94, centre moved 1239 px; the old main detection is still found (conf 0.88)
+- `pulawy/01_00_01/01_00_40/01_00_1065.png` (5782×3946, 1 → 15): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.30 → 0.84, centre moved 1832 px; the old main detection is still found (conf 0.82)
+- `pulawy/01_00_01/01_00_41/01_00_1081.png` (5782×3946, 1 → 15): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.32 → 0.93, centre moved 2076 px; the old main detection is still found (conf 0.85)
+- `pulawy/01_00_01/01_00_41/01_00_1097.png` (5782×3946, 5 → 15): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.43 → 0.95, centre moved 1865 px; the old main detection is still found (conf 0.85)
+- `pulawy/01_00_01/01_00_42/01_00_1112.png` (5782×3946, 2 → 15): other: IoU rotated 0.00, axis-aligned 0.00, conf 0.32 → 0.93, centre moved 1807 px; the old main detection is still found (conf 0.90)
+- `GR-wing-images/GR-0010-2004-EG-KW-01-1.dw.png` (768×576, 0 → 1): main gained (conf 0.83)
+- `GR-wing-images/GR-0043-2004-KR-XA-09-1.dw.png` (768×576, 1 → 0): main lost (conf 0.30)
+- `GR-wing-images/GR-0054-2004-MA-XL-12-5.dw.png` (768×576, 0 → 1): main gained (conf 0.56)
+- `GR-wing-images/GR-0085-2004-TR-XN-01-1.dw.png` (768×576, 1 → 0): main lost (conf 0.25)
+- `GR-wing-images/GR-0096-2005-TR-006-6.dw.png` (768×576, 1 → 0): main lost (conf 0.31)
+- `GR-wing-images/GR-0102-2005-TR-012-4.dw.png` (768×576, 1 → 0): main lost (conf 0.70)
+- `GR-wing-images/GR-0157-2005-TR-071-3.dw.png` (768×576, 0 → 1): main gained (conf 0.31)
+- `GR-wing-images/GR-0160-2005-TR-074-1.dw.png` (768×576, 1 → 0): main lost (conf 0.41)
+- `GR-wing-images/GR-0164-2005-TR-078-1.dw.png` (768×576, 1 → 0): main lost (conf 0.29)
+- `GR-wing-images/GR-0192-2005-TR-108-3.dw.png` (768×576, 0 → 1): main gained (conf 0.25)
+- `GR-wing-images/GR-0235-2005-TR-153-5.dw.png` (768×576, 1 → 0): main lost (conf 0.68)
+- `HR-wing-images/HR-0069-132-000191-L.dw.png` (871×319, 0 → 1): main gained (conf 0.47)
+- `ME-wing-images/ME-0002-000328.dw.png` (2272×1704, 4 → 4): other: IoU rotated 0.00, axis-aligned 0.08, conf 0.73 → 0.59, centre moved 857 px; the old main detection is still found (conf 0.52)
+- `PL-wing-images/PL-0009-000382-R.dw.png` (673×313, 0 → 1): main gained (conf 0.26)
+- `PL-wing-images/PL-0018-000116-R.dw.png` (962×321, 0 → 1): main gained (conf 0.39)
+
+## Photos with a new detection (64)
+
+- `pulawy/01_00_01/01_00_22/01_00_574.png` (5782×3946, 0 → 12): 12 new: 0.81, 0.70, 0.68, 0.66, 0.61, 0.58, 0.57, 0.44, 0.41, 0.41, 0.27, 0.26
+- `pulawy/01_00_01/01_00_22/01_00_587.png` (5782×3946, 0 → 13): 13 new: 0.87, 0.77, 0.76, 0.75, 0.72, 0.70, 0.67, 0.67, 0.63, 0.63, 0.60, 0.56, 0.35
+- `pulawy/01_00_01/01_00_23/01_00_602.png` (5782×3946, 0 → 9): 9 new: 0.76, 0.75, 0.68, 0.60, 0.59, 0.51, 0.50, 0.48, 0.34
+- `pulawy/01_00_01/01_00_23/01_00_614.png` (5782×3946, 0 → 14): 14 new: 0.72, 0.72, 0.72, 0.66, 0.60, 0.60, 0.58, 0.55, 0.52, 0.52, 0.45, 0.40, 0.35, 0.26
+- `pulawy/01_00_01/01_00_24/01_00_629.png` (5782×3946, 3 → 14): 11 new: 0.94, 0.93, 0.92, 0.92, 0.90, 0.88, 0.85, 0.84, 0.78, 0.77, 0.75
+- `pulawy/01_00_01/01_00_24/01_00_644.png` (5782×3946, 11 → 14): 3 new: 0.89, 0.81, 0.73
+- `pulawy/01_00_01/01_00_25/01_00_660.png` (5782×3946, 0 → 15): 15 new: 0.77, 0.77, 0.74, 0.73, 0.70, 0.67, 0.55, 0.54, 0.50, 0.50, 0.49, 0.47, 0.47, 0.41, 0.29
+- `pulawy/01_00_01/01_00_25/01_00_672.png` (5782×3946, 1 → 13): 12 new: 0.82, 0.79, 0.78, 0.73, 0.73, 0.64, 0.59, 0.52, 0.52, 0.47, 0.34, 0.34
+- `pulawy/01_00_01/01_00_26/01_00_682.png` (5782×3946, 3 → 14): 11 new: 0.88, 0.86, 0.86, 0.84, 0.82, 0.82, 0.81, 0.75, 0.63, 0.47, 0.37
+- `pulawy/01_00_01/01_00_26/01_00_692.png` (5782×3946, 0 → 15): 15 new: 0.75, 0.74, 0.74, 0.74, 0.73, 0.70, 0.70, 0.69, 0.66, 0.61, 0.60, 0.46, 0.42, 0.42, 0.28
+- `pulawy/01_00_01/01_00_27/01_00_708.png` (5782×3946, 0 → 13): 13 new: 0.91, 0.89, 0.87, 0.83, 0.79, 0.77, 0.76, 0.67, 0.66, 0.65, 0.63, 0.60, 0.46
+- `pulawy/01_00_01/01_00_27/01_00_718.png` (5782×3946, 0 → 14): 14 new: 0.89, 0.80, 0.78, 0.77, 0.76, 0.75, 0.73, 0.69, 0.68, 0.66, 0.61, 0.52, 0.49, 0.26
+- `pulawy/01_00_01/01_00_28/01_00_732.png` (5782×3946, 5 → 15): 10 new: 0.94, 0.91, 0.82, 0.82, 0.80, 0.73, 0.72, 0.65, 0.51, 0.51
+- `pulawy/01_00_01/01_00_28/01_00_748.png` (5782×3946, 2 → 12): 10 new: 0.91, 0.80, 0.74, 0.74, 0.73, 0.71, 0.69, 0.58, 0.51, 0.38
+- `pulawy/01_00_01/01_00_29/01_00_760.png` (5782×3946, 2 → 13): 11 new: 0.92, 0.90, 0.86, 0.85, 0.83, 0.83, 0.73, 0.73, 0.69, 0.26, 0.25
+- `pulawy/01_00_01/01_00_29/01_00_773.png` (5782×3946, 1 → 14): 13 new: 0.94, 0.93, 0.88, 0.87, 0.86, 0.85, 0.77, 0.70, 0.69, 0.64, 0.52, 0.47, 0.33
+- `pulawy/01_00_01/01_00_30/01_00_784.png` (5782×3946, 0 → 10): 10 new: 0.91, 0.84, 0.71, 0.70, 0.69, 0.68, 0.51, 0.49, 0.36, 0.27
+- `pulawy/01_00_01/01_00_30/01_00_794.png` (5782×3946, 0 → 15): 15 new: 0.92, 0.91, 0.87, 0.84, 0.80, 0.79, 0.78, 0.65, 0.64, 0.60, 0.57, 0.56, 0.49, 0.46, 0.45
+- `pulawy/01_00_01/01_00_31/01_00_810.png` (5782×3946, 2 → 14): 12 new: 0.91, 0.90, 0.89, 0.84, 0.72, 0.70, 0.68, 0.68, 0.67, 0.40, 0.40, 0.35
+- `pulawy/01_00_01/01_00_31/01_00_824.png` (5782×3946, 0 → 15): 15 new: 0.86, 0.86, 0.84, 0.83, 0.77, 0.74, 0.69, 0.68, 0.64, 0.63, 0.63, 0.61, 0.53, 0.49, 0.49
+- `pulawy/01_00_01/01_00_32/01_00_838.png` (5782×3946, 0 → 11): 11 new: 0.87, 0.74, 0.73, 0.70, 0.60, 0.58, 0.56, 0.54, 0.52, 0.44, 0.30
+- `pulawy/01_00_01/01_00_32/01_00_849.png` (5782×3946, 2 → 13): 11 new: 0.92, 0.86, 0.85, 0.81, 0.78, 0.72, 0.64, 0.57, 0.56, 0.56, 0.44
+- `pulawy/01_00_01/01_00_33/01_00_862.png` (5782×3946, 0 → 15): 15 new: 0.87, 0.87, 0.80, 0.76, 0.68, 0.66, 0.64, 0.62, 0.61, 0.53, 0.50, 0.49, 0.44, 0.41, 0.34
+- `pulawy/01_00_01/01_00_33/01_00_877.png` (5782×3946, 0 → 11): 11 new: 0.90, 0.85, 0.79, 0.77, 0.73, 0.72, 0.67, 0.66, 0.66, 0.40, 0.31
+- `pulawy/01_00_01/01_00_34/01_00_892.png` (5782×3946, 0 → 8): 8 new: 0.86, 0.83, 0.77, 0.74, 0.65, 0.58, 0.42, 0.26
+- `pulawy/01_00_01/01_00_34/01_00_897.png` (5782×3946, 0 → 14): 14 new: 0.88, 0.87, 0.86, 0.83, 0.80, 0.76, 0.75, 0.69, 0.56, 0.49, 0.48, 0.39, 0.39, 0.35
+- `pulawy/01_00_01/01_00_35/01_00_913.png` (5782×3946, 3 → 15): 12 new: 0.95, 0.91, 0.90, 0.89, 0.88, 0.86, 0.85, 0.83, 0.80, 0.72, 0.60, 0.56
+- `pulawy/01_00_01/01_00_35/01_00_928.png` (5782×3946, 6 → 14): 8 new: 0.85, 0.83, 0.81, 0.78, 0.75, 0.61, 0.58, 0.51
+- `pulawy/01_00_01/01_00_36/01_00_942.png` (5782×3946, 0 → 13): 13 new: 0.83, 0.78, 0.77, 0.74, 0.74, 0.72, 0.72, 0.69, 0.63, 0.53, 0.52, 0.50, 0.31
+- `pulawy/01_00_01/01_00_36/01_00_954.png` (5782×3946, 0 → 13): 13 new: 0.81, 0.73, 0.68, 0.68, 0.67, 0.66, 0.66, 0.59, 0.58, 0.57, 0.43, 0.38, 0.29
+- `pulawy/01_00_01/01_00_37/01_00_970.png` (5782×3946, 4 → 15): 11 new: 0.92, 0.91, 0.90, 0.86, 0.85, 0.82, 0.80, 0.75, 0.74, 0.55, 0.50
+- `pulawy/01_00_01/01_00_37/01_00_986.png` (5782×3946, 8 → 13): 5 new: 0.91, 0.86, 0.85, 0.77, 0.36
+- `pulawy/01_00_01/01_00_38/01_00_1000.png` (5782×3946, 0 → 15): 15 new: 0.88, 0.88, 0.83, 0.80, 0.79, 0.78, 0.77, 0.75, 0.67, 0.67, 0.65, 0.64, 0.61, 0.54, 0.34
+- `pulawy/01_00_01/01_00_38/01_00_1014.png` (5782×3946, 1 → 14): 13 new: 0.94, 0.92, 0.91, 0.88, 0.86, 0.84, 0.83, 0.83, 0.78, 0.77, 0.73, 0.35, 0.29
+- `pulawy/01_00_01/01_00_39/01_00_1027.png` (5782×3946, 1 → 15): 14 new: 0.92, 0.87, 0.84, 0.82, 0.82, 0.81, 0.73, 0.72, 0.69, 0.58, 0.57, 0.56, 0.49, 0.27
+- `pulawy/01_00_01/01_00_39/01_00_1041.png` (5782×3946, 4 → 13): 9 new: 0.93, 0.81, 0.80, 0.78, 0.72, 0.66, 0.65, 0.62, 0.38
+- `pulawy/01_00_01/01_00_40/01_00_1054.png` (5782×3946, 2 → 14): 12 new: 0.85, 0.83, 0.79, 0.78, 0.71, 0.70, 0.68, 0.62, 0.58, 0.56, 0.52, 0.40
+- `pulawy/01_00_01/01_00_40/01_00_1065.png` (5782×3946, 1 → 15): 14 new: 0.84, 0.82, 0.79, 0.78, 0.74, 0.74, 0.70, 0.70, 0.69, 0.65, 0.57, 0.54, 0.52, 0.31
+- `pulawy/01_00_01/01_00_41/01_00_1081.png` (5782×3946, 1 → 15): 14 new: 0.93, 0.91, 0.88, 0.83, 0.75, 0.74, 0.74, 0.74, 0.70, 0.70, 0.69, 0.69, 0.64, 0.49
+- `pulawy/01_00_01/01_00_41/01_00_1097.png` (5782×3946, 5 → 15): 10 new: 0.90, 0.89, 0.80, 0.73, 0.73, 0.67, 0.60, 0.53, 0.52, 0.25
+- `pulawy/01_00_01/01_00_42/01_00_1112.png` (5782×3946, 2 → 15): 13 new: 0.93, 0.79, 0.78, 0.77, 0.73, 0.66, 0.63, 0.62, 0.56, 0.55, 0.54, 0.41, 0.35
+- `pulawy/01_00_01/01_00_42/01_00_1128.png` (5782×3946, 1 → 13): 12 new: 0.80, 0.77, 0.76, 0.76, 0.66, 0.62, 0.61, 0.56, 0.53, 0.49, 0.33, 0.25
+- `skrzydełka 2026 świętokrzyskie/IMG_6470.JPG` (5184×3456, 1 → 2): 1 new: 0.29
+- `skrzydełka 2026 świętokrzyskie/IMG_6471.JPG` (5184×3456, 2 → 3): 1 new: 0.25
+- `skrzydełka 2026 świętokrzyskie/IMG_6518.JPG` (5184×3456, 1 → 2): 1 new: 0.45
+- `skrzydełka 2026 świętokrzyskie/IMG_6518.dw.png` (5184×3456, 1 → 2): 1 new: 0.30
+- `GR-wing-images/GR-0010-2004-EG-KW-01-1.dw.png` (768×576, 0 → 1): 1 new: 0.83
+- `GR-wing-images/GR-0054-2004-MA-XL-12-5.dw.png` (768×576, 0 → 1): 1 new: 0.56
+- `GR-wing-images/GR-0157-2005-TR-071-3.dw.png` (768×576, 0 → 1): 1 new: 0.31
+- `GR-wing-images/GR-0192-2005-TR-108-3.dw.png` (768×576, 0 → 1): 1 new: 0.25
+- `HR-wing-images/HR-0069-132-000191-L.dw.png` (871×319, 0 → 1): 1 new: 0.47
+- `ME-wing-images/ME-0001-000303.dw.png` (2272×1704, 1 → 2): 1 new: 0.55
+- `ME-wing-images/ME-0001-000308.dw.png` (2272×1704, 1 → 2): 1 new: 0.41
+- `ME-wing-images/ME-0004-000357.dw.png` (2272×1704, 1 → 2): 1 new: 0.29
+- `ME-wing-images/ME-0005-000368.dw.png` (2272×1704, 1 → 2): 1 new: 0.27
+- `ME-wing-images/ME-0016-000540.dw.png` (2272×1704, 1 → 2): 1 new: 0.26
+- `ME-wing-images/ME-0017-000552.dw.png` (2272×1704, 1 → 3): 2 new: 0.36, 0.27
+- `ME-wing-images/ME-0018-000561.dw.png` (2272×1704, 1 → 2): 1 new: 0.28
+- `PL-wing-images/PL-0009-000382-R.dw.png` (673×313, 0 → 1): 1 new: 0.26
+- `PL-wing-images/PL-0018-000116-R.dw.png` (962×321, 0 → 1): 1 new: 0.39
+- `RS-wing-images/RS-0012-000167.dw.png` (2272×1704, 2 → 3): 1 new: 0.40
+- `RS-wing-images/RS-0012-000176.dw.png` (2272×1704, 1 → 2): 1 new: 0.39
+- `RS-wing-images/RS-0016-000236.dw.png` (2272×1704, 1 → 2): 1 new: 0.26
+- `RS-wing-images/RS-0020-000295.dw.png` (2272×1704, 1 → 2): 1 new: 0.38
+
+## Photos where a duplicate box disappeared or appeared (162)
+
+- `pulawy/01_00_01/01_00_13/01_00_326.png` (886×317, 1 → 2): new: 0.36 at (359, 125) 675×284, best IoU with the other version 0.99
+- `pulawy/01_00_01/01_00_14/01_00_359.png` (909×324, 2 → 1): gone: 0.56 at (367, 123) 671×276, best IoU with the other version 0.99
+- `pulawy/01_00_01/01_00_25/01_00_676.png` (885×325, 2 → 1): gone: 0.39 at (359, 130) 653×274, best IoU with the other version 1.00
+- `pulawy/01_00_01/01_00_31/01_00_817.png` (894×304, 2 → 1): gone: 0.29 at (362, 121) 665×272, best IoU with the other version 0.99
+- `skrzydełka 2026 świętokrzyskie/IMG_6472.JPG` (5184×3456, 3 → 2): gone: 0.28 at (355, 2829) 833×1605, best IoU with the other version 0.89
+- `skrzydełka 2026 świętokrzyskie/IMG_6472.dw.png` (3456×5184, 4 → 3): gone: 0.52 at (2879, 359) 1720×831, best IoU with the other version 0.97
+- `skrzydełka 2026 świętokrzyskie/IMG_6509.dw.png` (3456×5184, 2 → 3): new: 0.67 at (569, 437) 1455×779, best IoU with the other version 0.95
+- `skrzydła-BM/augustów wiosna 2022/IMG_3068.dw.png` (5184×3456, 1 → 2): new: 0.29 at (1954, 2308) 3367×1399, best IoU with the other version 0.99
+- `AT-wing-images/AT-0003-066-003668-R.dw.png` (897×325, 1 → 2): new: 0.46 at (362, 124) 653×279, best IoU with the other version 0.99
+- `AT-wing-images/AT-0006-102-003641-R.dw.png` (926×345, 1 → 2): new: 0.32 at (374, 138) 669×287, best IoU with the other version 0.98
+- `ES-wing-images/ES-0018-2107-1-f.dw.png` (1338×394, 2 → 1): gone: 0.49 at (671, 187) 867×368, best IoU with the other version 0.98
+- `ES-wing-images/ES-0025-2114-4-f.dw.png` (1364×422, 2 → 1): gone: 0.67 at (686, 157) 874×372, best IoU with the other version 1.00
+- `ES-wing-images/ES-0036-2125-2-f.dw.png` (1270×402, 2 → 1): gone: 0.38 at (594, 158) 864×376, best IoU with the other version 0.98
+- `ES-wing-images/ES-0148-2237-2-f.dw.png` (1286×392, 1 → 2): new: 0.28 at (582, 161) 892×380, best IoU with the other version 0.99
+- `ES-wing-images/ES-0157-2246-2-f.dw.png` (1248×384, 2 → 1): gone: 0.57 at (572, 178) 861×368, best IoU with the other version 0.99
+- `ES-wing-images/ES-0183-2365-2-f.dw.png` (1274×402, 2 → 1): gone: 0.32 at (586, 156) 885×363, best IoU with the other version 0.99
+- `ES-wing-images/ES-0198-2380-2-f.dw.png` (1276×408, 1 → 2): new: 0.46 at (594, 193) 897×380, best IoU with the other version 0.97
+- `ES-wing-images/ES-0233-2415-2-f.dw.png` (1527×433, 1 → 2): new: 0.52 at (763, 173) 850×356, best IoU with the other version 0.99
+- `ES-wing-images/ES-0301-2483-4-f.dw.png` (1327×463, 2 → 1): gone: 0.51 at (701, 222) 842×350, best IoU with the other version 0.99
+- `ES-wing-images/ES-0312-2494-1-f.dw.png` (1473×437, 2 → 1): gone: 0.44 at (850, 191) 873×361, best IoU with the other version 0.98
+- `ES-wing-images/ES-0329-2511-4-f.dw.png` (1509×465, 2 → 1): gone: 0.31 at (717, 256) 843×351, best IoU with the other version 0.98
+- `ES-wing-images/ES-0342-2524-0.dw.png` (748×257, 2 → 1): gone: 0.32 at (295, 102) 531×217, best IoU with the other version 0.99
+- `ES-wing-images/ES-0356-2538-0.dw.png` (751×263, 2 → 1): gone: 0.38 at (286, 107) 530×218, best IoU with the other version 0.99
+- `ES-wing-images/ES-0471-2653-4-f.dw.png` (1344×392, 1 → 2): new: 0.45 at (674, 165) 882×365, best IoU with the other version 0.99
+- `ES-wing-images/ES-0488-2852-1-f.dw.png` (1206×398, 1 → 2): new: 0.29 at (575, 194) 828×344, best IoU with the other version 0.99
+- `ES-wing-images/ES-0511-2885-4-f.dw.png` (1306×378, 1 → 2): new: 0.60 at (658, 149) 838×350, best IoU with the other version 0.99
+- `GR-wing-images/GR-0002-2004-EG-AK-01-5.dw.png` (768×576, 1 → 2): new: 0.32 at (385, 269) 754×357, best IoU with the other version 0.97
+- `GR-wing-images/GR-0013-2004-EG-LM-04-5.dw.png` (768×576, 1 → 2): new: 0.25 at (370, 271) 767×349, best IoU with the other version 0.97
+- `GR-wing-images/GR-0040-2004-KR-LA-04-2.dw.png` (768×576, 1 → 2): new: 0.25 at (386, 244) 768×344, best IoU with the other version 0.97
+- `GR-wing-images/GR-0074-2004-PN-MS-05-1.dw.png` (768×576, 2 → 1): gone: 0.33 at (385, 283) 767×341, best IoU with the other version 0.96
+- `GR-wing-images/GR-0086-2004-TS-ST-01-6.dw.png` (768×576, 2 → 1): gone: 0.47 at (394, 279) 747×345, best IoU with the other version 0.95
+- `GR-wing-images/GR-0110-2005-TR-020-4.dw.png` (768×576, 1 → 2): new: 0.37 at (367, 300) 775×336, best IoU with the other version 0.97
+- `GR-wing-images/GR-0179-2005-TR-093-3.dw.png` (768×576, 2 → 1): gone: 0.41 at (397, 283) 784×338, best IoU with the other version 0.96
+- `GR-wing-images/GR-0188-2005-TR-102-2.dw.png` (768×576, 2 → 1): gone: 0.30 at (388, 270) 780×352, best IoU with the other version 0.98
+- `HR-wing-images/HR-0002-005-101738-R.dw.png` (774×334, 2 → 1): gone: 0.32 at (361, 139) 678×297, best IoU with the other version 0.98
+- `HR-wing-images/HR-0004-009-101784-L.dw.png` (823×340, 1 → 2): new: 0.37 at (373, 139) 686×302, best IoU with the other version 0.99
+- `HR-wing-images/HR-0014-024-001653-L.dw.png` (754×322, 2 → 1): gone: 0.32 at (363, 130) 672×284, best IoU with the other version 0.98
+- `HR-wing-images/HR-0014-024-001654-R.dw.png` (770×323, 1 → 2): new: 0.51 at (368, 128) 679×286, best IoU with the other version 0.98
+- `HR-wing-images/HR-0017-028-101432-L.dw.png` (751×329, 2 → 1): gone: 0.31 at (361, 134) 664×292, best IoU with the other version 0.99
+- `HR-wing-images/HR-0033-059-001628-R.dw.png` (792×335, 2 → 1): gone: 0.54 at (359, 136) 676×299, best IoU with the other version 0.99
+- `HR-wing-images/HR-0050-101-100736-R.dw.png` (768×326, 2 → 1): gone: 0.28 at (356, 135) 658×295, best IoU with the other version 0.99
+- `HR-wing-images/HR-0052-104-000428-L.dw.png` (795×324, 2 → 1): gone: 0.27 at (371, 135) 693×299, best IoU with the other version 0.98
+- `HR-wing-images/HR-0059-115-100025-R.dw.png` (767×326, 2 → 1): gone: 0.38 at (363, 136) 663×290, best IoU with the other version 0.98
+- `HR-wing-images/HR-0066-129-001549-R.dw.png` (766×329, 2 → 1): gone: 0.33 at (368, 132) 687×292, best IoU with the other version 0.99
+- `HR-wing-images/HR-0069-132-000200-L.dw.png` (858×324, 2 → 1): gone: 0.30 at (355, 131) 659×291, best IoU with the other version 0.99
+- `HR-wing-images/HR-0089-159-100502-L.dw.png` (750×326, 1 → 2): new: 0.44 at (344, 136) 648×283, best IoU with the other version 0.98
+- `HR-wing-images/HR-0105-218-101678-R.dw.png` (768×335, 2 → 1): gone: 0.36 at (367, 135) 666×296, best IoU with the other version 0.99
+- `HR-wing-images/HR-0110-225-000359-L.dw.png` (753×329, 2 → 1): gone: 0.28 at (362, 134) 675×293, best IoU with the other version 0.99
+- `HR-wing-images/HR-0115-236-000007-L.dw.png` (754×301, 2 → 1): gone: 0.46 at (305, 125) 634×272, best IoU with the other version 0.99
+- `HR-wing-images/HR-0121-270-101103-R.dw.png` (732×323, 1 → 2): new: 0.27 at (331, 131) 637×280, best IoU with the other version 0.99
+- `HR-wing-images/HR-0125-276-100064-R.dw.png` (731×239, 1 → 2): new: 0.30 at (346, 131) 675×292, best IoU with the other version 0.98
+- `HR-wing-images/HR-0135-299-100091-L.dw.png` (829×252, 2 → 1): gone: 0.43 at (345, 138) 683×298, best IoU with the other version 0.99
+- `HR-wing-images/HR-0154-422-100254-L.dw.png` (718×256, 1 → 2): new: 0.42 at (310, 160) 659×288, best IoU with the other version 0.99
+- `HR-wing-images/HR-0158-433-000564-L.dw.png` (735×315, 2 → 1): gone: 0.27 at (362, 132) 669×288, best IoU with the other version 0.98
+- `HU-wing-images/HU-0008-001016-R.dw.png` (932×359, 1 → 2): new: 0.53 at (352, 160) 659×290, best IoU with the other version 0.99
+- `ME-wing-images/ME-0002-000326.dw.png` (2272×1704, 2 → 3): new: 0.27 at (1176, 1313) 1894×865, best IoU with the other version 0.96
+- `ME-wing-images/ME-0005-000364.dw.png` (2272×1704, 3 → 2): gone: 0.30 at (1184, 1336) 1792×836, best IoU with the other version 0.90
+- `ME-wing-images/ME-0005-000369.dw.png` (2272×1704, 1 → 2): new: 0.40 at (1028, 451) 1418×612, best IoU with the other version 0.99
+- `ME-wing-images/ME-0005-000367.dw.png` (2272×1704, 3 → 2): gone: 0.40 at (1245, 1311) 1841×801, best IoU with the other version 0.94
+- `ME-wing-images/ME-0007-000401.dw.png` (2272×1704, 2 → 3): new: 0.30 at (1328, 1238) 2019×883, best IoU with the other version 0.71
+- `ME-wing-images/ME-0010-000437.dw.png` (2272×1704, 2 → 3): new: 0.48 at (1385, 1221) 1900×817, best IoU with the other version 0.90
+- `ME-wing-images/ME-0010-000439.dw.png` (2272×1704, 3 → 2): gone: 0.34 at (951, 1353) 1823×896, best IoU with the other version 0.88
+- `ME-wing-images/ME-0014-000504.dw.png` (2272×1704, 3 → 2): gone: 0.41 at (436, 1042) 1851×826, best IoU with the other version 0.56
+- `PL-wing-images/PL-0001-000423-L.dw.png` (948×320, 2 → 1): gone: 0.28 at (359, 128) 676×282, best IoU with the other version 0.99
+- `PL-wing-images/PL-0003-000299-L.dw.png` (902×318, 2 → 1): gone: 0.41 at (365, 126) 677×280, best IoU with the other version 0.99
+- `PL-wing-images/PL-0006-000327-R.dw.png` (935×327, 1 → 2): new: 0.67 at (356, 133) 677×294, best IoU with the other version 0.99
+- `PL-wing-images/PL-0006-000328-R.dw.png` (927×315, 2 → 1): gone: 0.33 at (355, 124) 670×283, best IoU with the other version 0.99
+- `PL-wing-images/PL-0007-000097-R.dw.png` (964×330, 2 → 1): gone: 0.47 at (365, 129) 693×291, best IoU with the other version 0.99
+- `PL-wing-images/PL-0086-000752-R.dw.png` (909×331, 2 → 1): gone: 0.48 at (344, 132) 694×295, best IoU with the other version 0.99
+- `PL-wing-images/PL-0097-000646-L.dw.png` (945×323, 2 → 1): gone: 0.65 at (355, 128) 665×283, best IoU with the other version 0.99
+- `PL-wing-images/PL-0104-000464-L.dw.png` (927×334, 2 → 1): gone: 0.69 at (360, 134) 677×294, best IoU with the other version 1.00
+- `PL-wing-images/PL-0107-000614-L.dw.png` (944×327, 1 → 2): new: 0.61 at (365, 130) 687×290, best IoU with the other version 0.99
+- `PL-wing-images/PL-0113-000493-L.dw.png` (917×323, 2 → 1): gone: 0.25 at (360, 129) 676×288, best IoU with the other version 0.99
+- `PL-wing-images/PL-0117-000517-R.dw.png` (927×335, 1 → 2): new: 0.32 at (370, 134) 685×293, best IoU with the other version 0.99
+- `PL-wing-images/PL-0120-000476-R.dw.png` (964×331, 2 → 1): gone: 0.47 at (367, 133) 685×294, best IoU with the other version 0.99
+- `PL-wing-images/PL-0120-000476-L.dw.png` (960×337, 2 → 1): gone: 0.52 at (365, 137) 683×296, best IoU with the other version 0.99
+- `PL-wing-images/PL-0128-000016-L.dw.png` (1150×863, 2 → 1): gone: 0.58 at (491, 437) 668×282, best IoU with the other version 1.00
+- `PL-wing-images/PL-0129-000716-L.dw.png` (915×340, 1 → 2): new: 0.41 at (369, 135) 687×299, best IoU with the other version 0.99
+- `PL-wing-images/PL-0143-000914-R.dw.png` (923×324, 2 → 1): gone: 0.53 at (362, 130) 670×285, best IoU with the other version 0.99
+- `PL-wing-images/PL-0152-LP-001-000003-R.dw.png` (761×322, 1 → 2): new: 0.37 at (364, 131) 671×287, best IoU with the other version 0.99
+- `PL-wing-images/PL-0154-LP-003-000274-R.dw.png` (813×317, 1 → 2): new: 0.27 at (347, 136) 656×283, best IoU with the other version 0.99
+- `PL-wing-images/PL-0159-LP-008-000293-R.dw.png` (852×327, 1 → 2): new: 0.38 at (363, 139) 671×297, best IoU with the other version 0.99
+- `PL-wing-images/PL-0165-LP-014-000243-L.dw.png` (823×325, 1 → 2): new: 0.27 at (351, 138) 664×296, best IoU with the other version 0.99
+- `PL-wing-images/PL-0166-LP-015-000256-L.dw.png` (815×335, 1 → 2): new: 0.39 at (366, 139) 683×304, best IoU with the other version 0.99
+- `PL-wing-images/PL-0171-LP-020-000406-R.dw.png` (779×333, 2 → 1): gone: 0.33 at (355, 139) 671×294, best IoU with the other version 0.99
+- `PL-wing-images/PL-0179-LP-028-000568-L.dw.png` (814×325, 2 → 1): gone: 0.26 at (351, 134) 663×291, best IoU with the other version 0.99
+- `PL-wing-images/PL-0192-LP-041-000852-R.dw.png` (904×342, 1 → 2): new: 0.33 at (371, 138) 700×304, best IoU with the other version 0.99
+- `PL-wing-images/PL-0198-LP-047-000964-R.dw.png` (839×330, 1 → 2): new: 0.50 at (336, 136) 680×294, best IoU with the other version 0.99
+- `PL-wing-images/PL-0198-LP-047-000967-R.dw.png` (853×324, 1 → 2): new: 0.71 at (359, 132) 671×290, best IoU with the other version 0.99
+- `PL-wing-images/PL-0202-LP-051-001057-R.dw.png` (825×336, 1 → 2): new: 0.33 at (353, 138) 671×295, best IoU with the other version 1.00
+- `PL-wing-images/PL-0210-LP-059-001216-L.dw.png` (884×333, 2 → 1): gone: 0.30 at (371, 136) 700×298, best IoU with the other version 0.99
+- `PL-wing-images/PL-0213-LP-062-001291-R.dw.png` (857×323, 2 → 1): gone: 0.41 at (367, 134) 674×285, best IoU with the other version 0.99
+- `PL-wing-images/PL-0219-LP-068-001398-R.dw.png` (906×336, 1 → 2): new: 0.26 at (371, 135) 696×304, best IoU with the other version 0.99
+- `PL-wing-images/PL-0219-LP-068-001399-R.dw.png` (829×326, 1 → 2): new: 0.42 at (357, 133) 671×284, best IoU with the other version 0.99
+- `PL-wing-images/PL-0234-LP-083-100373-L.dw.png` (831×329, 1 → 2): new: 0.63 at (358, 134) 665×295, best IoU with the other version 1.00
+- `PL-wing-images/PL-0236-LP-085-100326-L.dw.png` (744×315, 2 → 1): gone: 0.44 at (356, 133) 671×284, best IoU with the other version 0.98
+- `PL-wing-images/PL-0238-LP-087-100295-R.dw.png` (731×324, 1 → 2): new: 0.31 at (356, 136) 660×292, best IoU with the other version 0.98
+- `PL-wing-images/PL-0239-LP-088-100262-L.dw.png` (809×334, 1 → 2): new: 0.33 at (368, 136) 672×297, best IoU with the other version 1.00
+- `PL-wing-images/PL-0239-LP-088-100277-R.dw.png` (772×336, 2 → 1): gone: 0.26 at (371, 142) 688×301, best IoU with the other version 0.98
+- `PL-wing-images/PL-0239-LP-088-100280-L.dw.png` (806×332, 1 → 2): new: 0.26 at (367, 135) 679×293, best IoU with the other version 0.99
+- `PL-wing-images/PL-0243-LP-092-100214-R.dw.png` (777×336, 1 → 2): new: 0.25 at (373, 139) 695×296, best IoU with the other version 0.99
+- `PL-wing-images/PL-0249-LP-100-100090-L.dw.png` (869×329, 1 → 2): new: 0.41 at (359, 133) 672×292, best IoU with the other version 1.00
+- `PL-wing-images/PL-0250-LP-101-100078-R.dw.png` (824×336, 2 → 1): gone: 0.43 at (372, 136) 674×294, best IoU with the other version 0.99
+- `PL-wing-images/PL-0251-LP-102-100059-L.dw.png` (769×328, 1 → 2): new: 0.30 at (365, 134) 664×284, best IoU with the other version 0.98
+- `PT-wing-images/PT-0007-2006-0.dw.png` (665×260, 1 → 2): new: 0.32 at (267, 129) 502×213, best IoU with the other version 0.99
+- `PT-wing-images/PT-0054-2053-1-f.dw.png` (1366×390, 1 → 2): new: 0.59 at (685, 167) 846×355, best IoU with the other version 0.99
+- `PT-wing-images/PT-0081-2080-4-f.dw.png` (1380×380, 1 → 2): new: 0.62 at (692, 167) 878×366, best IoU with the other version 1.00
+- `PT-wing-images/PT-0154-2333-4-f.dw.png` (1344×398, 2 → 1): gone: 0.25 at (667, 151) 877×363, best IoU with the other version 0.99
+- `PT-wing-images/PT-0162-2341-1-f.dw.png` (1238×396, 1 → 2): new: 0.44 at (557, 188) 898×386, best IoU with the other version 0.97
+- `RO-wing-images/RO-0005-AB-6-1982-003093.dw.png` (840×328, 2 → 1): gone: 0.52 at (356, 134) 675×294, best IoU with the other version 0.99
+- `RO-wing-images/RO-0007-AB-8-1982-003139.dw.png` (839×330, 2 → 1): gone: 0.65 at (353, 134) 663×295, best IoU with the other version 0.99
+- `RO-wing-images/RO-0007-AB-8-1982-003170.dw.png` (853×331, 2 → 1): gone: 0.30 at (356, 134) 669×290, best IoU with the other version 0.99
+- `RO-wing-images/RO-0009-SJ-11-1982-003217.dw.png` (829×327, 1 → 2): new: 0.44 at (356, 132) 666×292, best IoU with the other version 1.00
+- `RO-wing-images/RO-0019-HR-2-1987-004215.dw.png` (857×319, 2 → 1): gone: 0.29 at (356, 128) 663×284, best IoU with the other version 0.99
+- `RO-wing-images/RO-0022-SB-8-1987-004337.dw.png` (860×314, 1 → 2): new: 0.28 at (355, 126) 650×277, best IoU with the other version 0.99
+- `RO-wing-images/RO-0032-DJ-1-1990-003923.dw.png` (834×303, 1 → 2): new: 0.45 at (342, 123) 641×272, best IoU with the other version 0.99
+- `RO-wing-images/RO-0032-DJ-1-1990-003941.dw.png` (836×306, 2 → 1): gone: 0.26 at (348, 123) 650×277, best IoU with the other version 0.99
+- `RO-wing-images/RO-0033-DJ-2-1990-003988.dw.png` (865×329, 1 → 2): new: 0.33 at (365, 134) 676×286, best IoU with the other version 1.00
+- `RO-wing-images/RO-0035-DJ-4-1990-004068.dw.png` (852×319, 2 → 1): gone: 0.26 at (353, 130) 663×282, best IoU with the other version 0.99
+- `RO-wing-images/RO-0037-GL-11-1990-002906.dw.png` (828×322, 2 → 1): gone: 0.32 at (348, 132) 650×283, best IoU with the other version 0.99
+- `RO-wing-images/RO-0054-IF-7-1994-005139.dw.png` (861×313, 1 → 2): new: 0.44 at (351, 127) 651×276, best IoU with the other version 0.99
+- `RO-wing-images/RO-0054-IF-7-1994-005157.dw.png` (843×318, 1 → 2): new: 0.36 at (348, 129) 641×280, best IoU with the other version 0.99
+- `RO-wing-images/RO-0056-OT-9-1994-005212.dw.png` (812×312, 2 → 1): gone: 0.43 at (339, 127) 635×272, best IoU with the other version 0.99
+- `RO-wing-images/RO-0058-TM-16-1994-004683.dw.png` (851×310, 1 → 2): new: 0.27 at (346, 123) 644×274, best IoU with the other version 0.99
+- `RO-wing-images/RO-0058-TM-16-1994-004695.dw.png` (856×326, 2 → 1): gone: 0.49 at (357, 133) 670×287, best IoU with the other version 0.99
+- `RO-wing-images/RO-0060-TM-18-1994-004764.dw.png` (842×310, 1 → 2): new: 0.30 at (344, 125) 643×275, best IoU with the other version 1.00
+- `RO-wing-images/RO-0065-TR-13-1994-004550.dw.png` (837×320, 2 → 1): gone: 0.31 at (345, 131) 649×285, best IoU with the other version 0.99
+- `RO-wing-images/RO-0065-TR-13-1994-004564.dw.png` (843×324, 1 → 2): new: 0.29 at (351, 132) 649×286, best IoU with the other version 0.99
+- `RO-wing-images/RO-0068-GJ-2-1995-002394.dw.png` (854×313, 1 → 2): new: 0.48 at (346, 126) 645×276, best IoU with the other version 0.99
+- `RO-wing-images/RO-0082-HR-12-1996-003912.dw.png` (852×334, 1 → 2): new: 0.50 at (365, 134) 681×292, best IoU with the other version 1.00
+- `RO-wing-images/RO-0086-GJ-13-1997-003534.dw.png` (856×327, 1 → 2): new: 0.27 at (361, 133) 670×286, best IoU with the other version 0.99
+- `RO-wing-images/RO-0088-HD-5-1997-005376.dw.png` (828×327, 2 → 1): gone: 0.54 at (354, 132) 658×289, best IoU with the other version 1.00
+- `RO-wing-images/RO-0096-VL-12-1997-003527.dw.png` (844×330, 2 → 1): gone: 0.56 at (363, 134) 671×295, best IoU with the other version 0.99
+- `RO-wing-images/RO-0099-VN-17-1997-002475.dw.png` (848×322, 1 → 2): new: 0.45 at (353, 131) 659×282, best IoU with the other version 0.99
+- `RO-wing-images/RO-0138-IF-39-2016-000301.dw.png` (787×318, 1 → 2): new: 0.58 at (355, 125) 646×276, best IoU with the other version 0.99
+- `RO-wing-images/RO-0139-IF-40-2016-000563.dw.png` (867×326, 1 → 2): new: 0.68 at (350, 133) 664×291, best IoU with the other version 0.99
+- `RO-wing-images/RO-0140-IL-35-2016-000123.dw.png` (790×307, 1 → 2): new: 0.25 at (339, 125) 634×273, best IoU with the other version 0.99
+- `RO-wing-images/RO-0142-IS-37-2016-000917.dw.png` (870×322, 1 → 2): new: 0.66 at (354, 131) 669×280, best IoU with the other version 0.99
+- `RO-wing-images/RO-0149-OT-47-2016-000953.dw.png` (834×310, 2 → 1): gone: 0.65 at (344, 125) 641×276, best IoU with the other version 0.99
+- `RO-wing-images/RO-0152-SJ-48-2016-000756.dw.png` (827×318, 2 → 1): gone: 0.39 at (356, 129) 666×281, best IoU with the other version 0.99
+- `RO-wing-images/RO-0166-VN-64-2016-000392.dw.png` (818×315, 1 → 2): new: 0.52 at (347, 127) 639×279, best IoU with the other version 0.99
+- `RO-wing-images/RO-0167-SM-06-2019-000121-L.dw.png` (834×335, 2 → 1): gone: 0.33 at (360, 138) 674×288, best IoU with the other version 1.00
+- `RO-wing-images/RO-0171-MM-10-2019-000248-R.dw.png` (809×328, 1 → 2): new: 0.67 at (364, 127) 658×285, best IoU with the other version 0.99
+- `RO-wing-images/RO-0174-MM-13-2019-000319-L.dw.png` (723×348, 2 → 1): gone: 0.27 at (355, 148) 643×284, best IoU with the other version 0.98
+- `RO-wing-images/RO-0177-SV-16-2019-000366-R.dw.png` (827×323, 2 → 1): gone: 0.28 at (355, 132) 675×292, best IoU with the other version 0.99
+- `RO-wing-images/RO-0186-SV-25-2019-000519-L.dw.png` (680×310, 2 → 1): gone: 0.35 at (343, 123) 639×275, best IoU with the other version 0.99
+- `RO-wing-images/RO-0189-IS-28-2019-000554-R.dw.png` (826×315, 2 → 1): gone: 0.32 at (360, 128) 667×285, best IoU with the other version 0.99
+- `RO-wing-images/RO-0193-BC-32-2019-000656-L.dw.png` (844×314, 1 → 2): new: 0.28 at (337, 127) 654×284, best IoU with the other version 0.99
+- `RO-wing-images/RO-0195-AG-34-2019-000708-R.dw.png` (850×331, 2 → 1): gone: 0.34 at (364, 132) 677×293, best IoU with the other version 0.99
+- `RS-wing-images/RS-0001-000011.dw.png` (2272×1704, 1 → 2): new: 0.47 at (913, 713) 1404×599, best IoU with the other version 0.99
+- `RS-wing-images/RS-0010-000140.dw.png` (2272×1704, 2 → 1): gone: 0.55 at (1049, 486) 1445×618, best IoU with the other version 0.99
+- `RS-wing-images/RS-0010-000146.dw.png` (2272×1704, 3 → 4): new: 0.46 at (1232, 1338) 1843×854, best IoU with the other version 0.93
+- `RS-wing-images/RS-0013-000186.dw.png` (2272×1704, 2 → 3): new: 0.52 at (1124, 1336) 1905×878, best IoU with the other version 0.89
+- `RS-wing-images/RS-0015-000222.dw.png` (2272×1704, 3 → 2): gone: 0.25 at (1450, 1171) 1919×854, best IoU with the other version 0.66
+- `RS-wing-images/RS-0019-000283.dw.png` (2272×1704, 2 → 3): new: 0.58 at (974, 423) 1441×633, best IoU with the other version 0.99
+- `SI-wing-images/SI-0002-254-101222-L.dw.png` (784×331, 1 → 2): new: 0.76 at (357, 137) 653×288, best IoU with the other version 0.99
+- `SI-wing-images/SI-0006-269-101287-R.dw.png` (824×345, 1 → 2): new: 0.33 at (371, 140) 692×304, best IoU with the other version 1.00
+- `SI-wing-images/SI-0008-281-001341-R.dw.png` (753×336, 2 → 1): gone: 0.34 at (356, 142) 671×293, best IoU with the other version 0.98
+- `SI-wing-images/SI-0009-287-000649-R.dw.png` (733×315, 1 → 2): new: 0.29 at (351, 133) 678×288, best IoU with the other version 0.98
+- `SI-wing-images/SI-0009-287-000659-R.dw.png` (761×328, 2 → 1): gone: 0.38 at (364, 132) 670×288, best IoU with the other version 0.98
+- `SI-wing-images/SI-0011-307-100725-L.dw.png` (835×342, 1 → 2): new: 0.27 at (372, 141) 689×304, best IoU with the other version 0.99
+- `SI-wing-images/SI-0020-386-100661-L.dw.png` (763×342, 1 → 2): new: 0.29 at (365, 139) 658×292, best IoU with the other version 0.99
+
+## Paired detections whose confidence fell by more than 0.1 (185)
+
+- `RS-wing-images/RS-0019-000283.dw.png`: 0.972 → 0.322 (IoU 0.99)
+- `PT-wing-images/PT-0081-2080-4-f.dw.png`: 0.981 → 0.436 (IoU 1.00)
+- `RO-wing-images/RO-0071-BV-1-1996-003585.dw.png`: 0.811 → 0.280 (IoU 1.00)
+- `ES-wing-images/ES-0511-2885-4-f.dw.png`: 0.895 → 0.372 (IoU 1.00)
+- `PL-wing-images/PL-0006-000327-R.dw.png`: 0.876 → 0.376 (IoU 1.00)
+- `RS-wing-images/RS-0001-000011.dw.png`: 0.992 → 0.492 (IoU 1.00)
+- `RO-wing-images/RO-0171-MM-10-2019-000248-R.dw.png`: 0.898 → 0.400 (IoU 1.00)
+- `skrzydełka 2026 świętokrzyskie/IMG_6509.dw.png`: 0.773 → 0.303 (IoU 0.99)
+- `RO-wing-images/RO-0142-IS-37-2016-000917.dw.png`: 0.869 → 0.401 (IoU 1.00)
+- `PL-wing-images/PL-0235-LP-084-100348-R.dw.png`: 0.757 → 0.297 (IoU 1.00)
+- `RS-wing-images/RS-0004-000048.dw.png`: 0.808 → 0.350 (IoU 0.98)
+- `RO-wing-images/RO-0038-GL-12-1990-002106.dw.png`: 0.753 → 0.297 (IoU 1.00)
+- `HR-wing-images/HR-0046-095-000716-L.dw.png`: 0.922 → 0.493 (IoU 1.00)
+- `RO-wing-images/RO-0184-SV-23-2019-000466-L.dw.png`: 0.710 → 0.287 (IoU 1.00)
+- `PL-wing-images/PL-0198-LP-047-000967-R.dw.png`: 0.894 → 0.473 (IoU 1.00)
+- `pulawy/01_00_01/01_00_13/01_00_326.png`: 0.737 → 0.322 (IoU 1.00)
+- `RO-wing-images/RO-0082-HR-12-1996-003912.dw.png`: 0.738 → 0.324 (IoU 1.00)
+- `HR-wing-images/HR-0039-084-000450-L.dw.png`: 0.751 → 0.337 (IoU 1.00)
+- `PL-wing-images/PL-0156-LP-005-000069-R.dw.png`: 0.789 → 0.380 (IoU 1.00)
+- `HU-wing-images/HU-0004-2019-000092-L.dw.png`: 0.700 → 0.301 (IoU 1.00)
+- `PT-wing-images/PT-0162-2341-1-f.dw.png`: 0.796 → 0.398 (IoU 1.00)
+- `PL-wing-images/PL-0234-LP-083-100373-L.dw.png`: 0.819 → 0.424 (IoU 1.00)
+- `PL-wing-images/PL-0205-LP-054-001123-R.dw.png`: 0.740 → 0.348 (IoU 1.00)
+- `PL-wing-images/PL-0219-LP-068-001399-R.dw.png`: 0.769 → 0.380 (IoU 1.00)
+- `RO-wing-images/RO-0058-TM-16-1994-004683.dw.png`: 0.908 → 0.519 (IoU 1.00)
+- `HR-wing-images/HR-0061-117-000253-L.dw.png`: 0.728 → 0.346 (IoU 1.00)
+- `GR-wing-images/GR-0239-2005-TR-157-2.dw.png`: 0.900 → 0.520 (IoU 1.00)
+- `HR-wing-images/HR-0016-026-101412-R.dw.png`: 0.919 → 0.548 (IoU 1.00)
+- `GR-wing-images/GR-0150-2005-TR-063-5.dw.png`: 0.701 → 0.333 (IoU 1.00)
+- `HR-wing-images/HR-0114-233-100157-L.dw.png`: 0.810 → 0.444 (IoU 1.00)
+- `RO-wing-images/RO-0104-BC-2-2016-000844.dw.png`: 0.669 → 0.306 (IoU 1.00)
+- `PL-wing-images/PL-0171-LP-020-000404-L.dw.png`: 0.789 → 0.436 (IoU 1.00)
+- `PL-wing-images/PL-0239-LP-088-100262-L.dw.png`: 0.916 → 0.566 (IoU 1.00)
+- `ES-wing-images/ES-0127-2216-1-f.dw.png`: 0.985 → 0.644 (IoU 1.00)
+- `SI-wing-images/SI-0002-254-101222-L.dw.png`: 0.754 → 0.414 (IoU 1.00)
+- `ES-wing-images/ES-0198-2380-2-f.dw.png`: 0.915 → 0.574 (IoU 1.00)
+- `HR-wing-images/HR-0014-024-001654-R.dw.png`: 0.684 → 0.344 (IoU 1.00)
+- `GR-wing-images/GR-0043-2004-KR-XA-09-6.dw.png`: 0.758 → 0.419 (IoU 1.00)
+- `ES-wing-images/ES-0043-2132-0.dw.png`: 0.767 → 0.430 (IoU 1.00)
+- `ES-wing-images/ES-0233-2415-2-f.dw.png`: 0.913 → 0.577 (IoU 1.00)
+- `RS-wing-images/RS-0013-000186.dw.png`: 0.807 → 0.476 (IoU 0.97)
+- `RO-wing-images/RO-0060-TM-18-1994-004764.dw.png`: 0.966 → 0.636 (IoU 1.00)
+- `TR-wing-images/TR-0044-trakya100-1.dw.png`: 0.992 → 0.662 (IoU 0.99)
+- `HR-wing-images/HR-0004-009-101784-L.dw.png`: 0.737 → 0.410 (IoU 1.00)
+- `RO-wing-images/RO-0084-BV-1-1997-005294.dw.png`: 0.811 → 0.484 (IoU 1.00)
+- `PL-wing-images/PL-0187-LP-036-000728-L.dw.png`: 0.623 → 0.298 (IoU 1.00)
+- `RO-wing-images/RO-0110-BR-10-2016-000080.dw.png`: 0.636 → 0.315 (IoU 1.00)
+- `RO-wing-images/RO-0005-AB-6-1982-003084.dw.png`: 0.637 → 0.325 (IoU 1.00)
+- `RO-wing-images/RO-0138-IF-39-2016-000301.dw.png`: 0.744 → 0.434 (IoU 1.00)
+- `PL-wing-images/PL-0021-000307-L.dw.png`: 0.870 → 0.565 (IoU 1.00)
+- `RO-wing-images/RO-0068-GJ-2-1995-002394.dw.png`: 0.873 → 0.571 (IoU 1.00)
+- `RO-wing-images/RO-0032-DJ-1-1990-003923.dw.png`: 0.907 → 0.605 (IoU 1.00)
+- `GR-wing-images/GR-0075-2004-PN-MS-09-3.dw.png`: 0.888 → 0.593 (IoU 1.00)
+- `RO-wing-images/RO-0057-OT-10-1994-005249.dw.png`: 0.674 → 0.380 (IoU 1.00)
+- `GR-wing-images/GR-0015-2004-EG-TN-01-1.dw.png`: 0.579 → 0.285 (IoU 1.00)
+- `PL-wing-images/PL-0107-000614-L.dw.png`: 0.833 → 0.540 (IoU 1.00)
+- `RO-wing-images/RO-0102-VN-20-1997-002452.dw.png`: 0.915 → 0.623 (IoU 1.00)
+- `GR-wing-images/GR-0073-2004-PN-MS-08-4.dw.png`: 0.746 → 0.458 (IoU 1.00)
+- `PL-wing-images/PL-0198-LP-047-000964-R.dw.png`: 0.896 → 0.609 (IoU 1.00)
+- `PL-wing-images/PL-0164-LP-013-000220-L.dw.png`: 0.790 → 0.508 (IoU 1.00)
+- `RO-wing-images/RO-0009-SJ-11-1982-003217.dw.png`: 0.799 → 0.522 (IoU 1.00)
+- `HR-wing-images/HR-0041-087-100782-R.dw.png`: 0.523 → 0.253 (IoU 1.00)
+- `PT-wing-images/PT-0056-2055-2-f.dw.png`: 0.932 → 0.662 (IoU 0.98)
+- `pulawy/01_00_01/01_00_15/01_00_406.png`: 0.525 → 0.256 (IoU 1.00)
+- `PL-wing-images/PL-0023-000395-L.dw.png`: 0.815 → 0.547 (IoU 1.00)
+- `RO-wing-images/RO-0139-IF-40-2016-000565.dw.png`: 0.744 → 0.479 (IoU 1.00)
+- `ES-wing-images/ES-0504-2878-3-f.dw.png`: 0.725 → 0.465 (IoU 1.00)
+- `PT-wing-images/PT-0054-2053-1-f.dw.png`: 0.915 → 0.660 (IoU 1.00)
+- `RO-wing-images/RO-0017-SM-7-1986-002209.dw.png`: 0.616 → 0.364 (IoU 1.00)
+- `RO-wing-images/RO-0123-CL-18-2016-001098.dw.png`: 0.587 → 0.335 (IoU 1.00)
+- `PL-wing-images/PL-0186-LP-035-000692-L.dw.png`: 0.835 → 0.585 (IoU 1.00)
+- `PL-wing-images/PL-0238-LP-087-100282-L.dw.png`: 0.617 → 0.367 (IoU 1.00)
+- `PL-wing-images/PL-0173-LP-022-000437-R.dw.png`: 0.987 → 0.742 (IoU 1.00)
+- `RO-wing-images/RO-0071-BV-1-1996-003606.dw.png`: 0.566 → 0.322 (IoU 1.00)
+- `SI-wing-images/SI-0007-278-101317-R.dw.png`: 0.790 → 0.547 (IoU 1.00)
+- `ME-wing-images/ME-0002-000329.dw.png`: 0.678 → 0.438 (IoU 0.97)
+- `skrzydełka 2026 świętokrzyskie/IMG_6469.JPG`: 0.497 → 0.259 (IoU 0.95)
+- `HU-wing-images/HU-0008-001016-R.dw.png`: 0.950 → 0.715 (IoU 1.00)
+- `SI-wing-images/SI-0015-328-000588-R.dw.png`: 0.629 → 0.394 (IoU 1.00)
+- `pulawy/01_00_01/01_00_34/01_00_898.png`: 0.916 → 0.682 (IoU 0.99)
+- `PL-wing-images/PL-0183-LP-032-000737-R.dw.png`: 0.616 → 0.381 (IoU 1.00)
+- `PL-wing-images/PL-0206-LP-055-001142-L.dw.png`: 0.985 → 0.753 (IoU 1.00)
+- `RO-wing-images/RO-0036-GL-5-1990-004092.dw.png`: 0.965 → 0.738 (IoU 1.00)
+- `RS-wing-images/RS-0019-000274.dw.png`: 0.491 → 0.264 (IoU 0.97)
+- `PL-wing-images/PL-0233-LP-082-100392-L.dw.png`: 0.934 → 0.708 (IoU 1.00)
+- `PL-wing-images/PL-0243-LP-092-100214-R.dw.png`: 0.532 → 0.309 (IoU 1.00)
+- `RO-wing-images/RO-0033-DJ-2-1990-003988.dw.png`: 0.896 → 0.674 (IoU 1.00)
+- `PL-wing-images/PL-0220-LP-069-001433-L.dw.png`: 0.670 → 0.449 (IoU 1.00)
+- `AT-wing-images/AT-0003-066-003668-R.dw.png`: 0.902 → 0.683 (IoU 1.00)
+- `ES-wing-images/ES-0471-2653-4-f.dw.png`: 0.973 → 0.760 (IoU 1.00)
+- `GR-wing-images/GR-0133-2005-TR-043-4.dw.png`: 0.871 → 0.661 (IoU 1.00)
+- `HR-wing-images/HR-0078-144-000491-R.dw.png`: 0.654 → 0.445 (IoU 1.00)
+- `ME-wing-images/ME-0002-000328.dw.png`: 0.731 → 0.522 (IoU 0.99)
+- `RO-wing-images/RO-0009-SJ-11-1982-003181.dw.png`: 0.642 → 0.434 (IoU 1.00)
+- `PL-wing-images/PL-0166-LP-015-000256-L.dw.png`: 0.915 → 0.707 (IoU 1.00)
+- `SI-wing-images/SI-0009-287-000649-R.dw.png`: 0.789 → 0.582 (IoU 1.00)
+- `PT-wing-images/PT-0069-2068-3-f.dw.png`: 0.991 → 0.785 (IoU 1.00)
+- `skrzydełka 2026 świętokrzyskie/IMG_6472.dw.png`: 0.855 → 0.650 (IoU 0.99)
+- `RO-wing-images/RO-0086-GJ-13-1997-003534.dw.png`: 0.905 → 0.704 (IoU 1.00)
+- `PL-wing-images/PL-0246-LP-096-100148-R.dw.png`: 0.726 → 0.529 (IoU 1.00)
+- `HR-wing-images/HR-0104-213-101495-L.dw.png`: 0.490 → 0.296 (IoU 1.00)
+- `HR-wing-images/HR-0094-166-100760-L.dw.png`: 0.641 → 0.447 (IoU 1.00)
+- `RO-wing-images/RO-0099-VN-17-1997-002475.dw.png`: 0.929 → 0.736 (IoU 1.00)
+- `PL-wing-images/PL-0244-LP-093-100181-L.dw.png`: 0.878 → 0.684 (IoU 1.00)
+- `GR-wing-images/GR-0122-2005-TR-032-4.dw.png`: 0.764 → 0.571 (IoU 1.00)
+- `RO-wing-images/RO-0166-VN-64-2016-000392.dw.png`: 0.752 → 0.562 (IoU 1.00)
+- `ES-wing-images/ES-0005-2094-1-f.dw.png`: 0.980 → 0.790 (IoU 1.00)
+- `HU-wing-images/HU-0005-2019-000115-R.dw.png`: 0.977 → 0.788 (IoU 1.00)
+- `ME-wing-images/ME-0010-000437.dw.png`: 0.451 → 0.263 (IoU 0.97)
+- `RO-wing-images/RO-0139-IF-40-2016-000563.dw.png`: 0.466 → 0.278 (IoU 1.00)
+- `RO-wing-images/RO-0084-BV-1-1997-005275.dw.png`: 0.604 → 0.420 (IoU 1.00)
+- `ME-wing-images/ME-0012-000477.dw.png`: 0.800 → 0.618 (IoU 0.97)
+- `PL-wing-images/PL-0251-LP-102-100059-L.dw.png`: 0.662 → 0.480 (IoU 1.00)
+- `HR-wing-images/HR-0109-223-000912-R.dw.png`: 0.950 → 0.769 (IoU 1.00)
+- `HR-wing-images/HR-0154-422-100254-L.dw.png`: 0.519 → 0.340 (IoU 1.00)
+- `HU-wing-images/HU-0005-2019-000117-R.dw.png`: 0.582 → 0.403 (IoU 1.00)
+- `ES-wing-images/ES-0255-2437-0.dw.png`: 0.966 → 0.787 (IoU 1.00)
+- `PL-wing-images/PL-0120-000524-L.dw.png`: 0.921 → 0.742 (IoU 1.00)
+- `ME-wing-images/ME-0002-000326.dw.png`: 0.606 → 0.428 (IoU 1.00)
+- `RS-wing-images/RS-0010-000146.dw.png`: 0.718 → 0.547 (IoU 0.99)
+- `HR-wing-images/HR-0021-035-101659-R.dw.png`: 0.678 → 0.510 (IoU 0.99)
+- `PL-wing-images/PL-0129-000716-L.dw.png`: 0.987 → 0.821 (IoU 1.00)
+- `PL-wing-images/PL-0230-LP-079-100453-L.dw.png`: 0.675 → 0.509 (IoU 1.00)
+- `RS-wing-images/RS-0018-000256.dw.png`: 0.627 → 0.463 (IoU 0.98)
+- `ES-wing-images/ES-0488-2852-1-f.dw.png`: 0.908 → 0.744 (IoU 1.00)
+- `ME-wing-images/ME-0005-000369.dw.png`: 0.991 → 0.829 (IoU 1.00)
+- `PL-wing-images/PL-0157-LP-006-000082-R.dw.png`: 0.975 → 0.813 (IoU 1.00)
+- `HR-wing-images/HR-0077-143-100335-L.dw.png`: 0.738 → 0.576 (IoU 1.00)
+- `RO-wing-images/RO-0140-IL-35-2016-000123.dw.png`: 0.924 → 0.765 (IoU 1.00)
+- `GR-wing-images/GR-0036-2004-EN-ZK-02-3.dw.png`: 0.432 → 0.277 (IoU 0.97)
+- `HR-wing-images/HR-0017-028-101447-R.dw.png`: 0.754 → 0.601 (IoU 1.00)
+- `RS-wing-images/RS-0008-000116.dw.png`: 0.537 → 0.385 (IoU 0.99)
+- `GR-wing-images/GR-0110-2005-TR-020-4.dw.png`: 0.922 → 0.769 (IoU 1.00)
+- `SI-wing-images/SI-0011-307-100725-L.dw.png`: 0.900 → 0.750 (IoU 1.00)
+- `HR-wing-images/HR-0077-143-100347-L.dw.png`: 0.932 → 0.783 (IoU 1.00)
+- `AT-wing-images/AT-0006-102-003641-R.dw.png`: 0.989 → 0.842 (IoU 1.00)
+- `GR-wing-images/GR-0115-2005-TR-025-3.dw.png`: 0.524 → 0.377 (IoU 1.00)
+- `PL-wing-images/PL-0112-000460-R.dw.png`: 0.436 → 0.291 (IoU 1.00)
+- `GR-wing-images/GR-0109-2005-TR-019-3.dw.png`: 0.624 → 0.482 (IoU 1.00)
+- `RO-wing-images/RO-0054-IF-7-1994-005139.dw.png`: 0.728 → 0.587 (IoU 1.00)
+- `RO-wing-images/RO-0014-SM-4-1986-002731.dw.png`: 0.731 → 0.591 (IoU 1.00)
+- `RO-wing-images/RO-0063-TR-11-1994-004495.dw.png`: 0.690 → 0.551 (IoU 1.00)
+- `PL-wing-images/PL-0173-LP-022-000441-R.dw.png`: 0.674 → 0.536 (IoU 1.00)
+- `ME-wing-images/ME-0005-000365.dw.png`: 0.979 → 0.844 (IoU 1.00)
+- `PL-wing-images/PL-0152-LP-001-000003-R.dw.png`: 0.394 → 0.259 (IoU 1.00)
+- `PL-wing-images/PL-0174-LP-023-000464-L.dw.png`: 0.411 → 0.278 (IoU 1.00)
+- `HR-wing-images/HR-0073-138-100906-L.dw.png`: 0.830 → 0.699 (IoU 1.00)
+- `SI-wing-images/SI-0020-386-100661-L.dw.png`: 0.618 → 0.487 (IoU 1.00)
+- `HR-wing-images/HR-0075-141-000420-R.dw.png`: 0.874 → 0.743 (IoU 1.00)
+- `HR-wing-images/HR-0056-109-101526-L.dw.png`: 0.811 → 0.682 (IoU 1.00)
+- `SI-wing-images/SI-0006-269-101287-R.dw.png`: 0.660 → 0.531 (IoU 1.00)
+- `PL-wing-images/PL-0207-LP-056-001162-L.dw.png`: 0.937 → 0.809 (IoU 1.00)
+- `ES-wing-images/ES-0148-2237-2-f.dw.png`: 0.991 → 0.863 (IoU 1.00)
+- `GR-wing-images/GR-0087-2004-TS-ST-02-6.dw.png`: 0.452 → 0.325 (IoU 1.00)
+- `ES-wing-images/ES-0333-2515-4-f.dw.png`: 0.955 → 0.830 (IoU 1.00)
+- `pulawy/01_00_01/01_00_22/01_00_592.png`: 0.828 → 0.702 (IoU 1.00)
+- `skrzydełka 2026 świętokrzyskie/IMG_6517.dw.png`: 0.986 → 0.862 (IoU 0.99)
+- `PL-wing-images/PL-0117-000517-R.dw.png`: 0.927 → 0.804 (IoU 1.00)
+- `RO-wing-images/RO-0029-SV-5-1988-002288.dw.png`: 0.984 → 0.861 (IoU 1.00)
+- `PT-wing-images/PT-0007-2006-0.dw.png`: 0.810 → 0.687 (IoU 1.00)
+- `PL-wing-images/PL-0066-000767-L.dw.png`: 0.931 → 0.809 (IoU 1.00)
+- `skrzydełka 2026 świętokrzyskie/IMG_6473.JPG`: 0.586 → 0.463 (IoU 0.94)
+- `RS-wing-images/RS-0004-000053.dw.png`: 0.373 → 0.252 (IoU 0.99)
+- `PL-wing-images/PL-0208-LP-057-001174-R.dw.png`: 0.987 → 0.866 (IoU 1.00)
+- `PL-wing-images/PL-0224-LP-073-100574-L.dw.png`: 0.498 → 0.380 (IoU 1.00)
+- `PL-wing-images/PL-0219-LP-068-001398-R.dw.png`: 0.886 → 0.768 (IoU 1.00)
+- `HR-wing-images/HR-0002-005-101737-L.dw.png`: 0.466 → 0.348 (IoU 1.00)
+- `RS-wing-images/RS-0007-000091.dw.png`: 0.377 → 0.260 (IoU 0.98)
+- `GR-wing-images/GR-0045-2004-MA-DR-01-2.dw.png`: 0.691 → 0.575 (IoU 1.00)
+- `HR-wing-images/HR-0104-213-101503-R.dw.png`: 0.372 → 0.257 (IoU 1.00)
+- `HR-wing-images/HR-0021-035-101668-R.dw.png`: 0.943 → 0.829 (IoU 1.00)
+- `RS-wing-images/RS-0012-000167.dw.png`: 0.401 → 0.289 (IoU 0.98)
+- `ES-wing-images/ES-0246-2428-2-f.dw.png`: 0.973 → 0.862 (IoU 1.00)
+- `RO-wing-images/RO-0166-VN-64-2016-000394.dw.png`: 0.848 → 0.736 (IoU 1.00)
+- `HR-wing-images/HR-0112-231-000096-L.dw.png`: 0.952 → 0.842 (IoU 1.00)
+- `TR-wing-images/TR-0060-kirk30.dw.png`: 0.975 → 0.866 (IoU 0.99)
+- `HR-wing-images/HR-0125-276-100064-R.dw.png`: 0.770 → 0.663 (IoU 1.00)
+- `ME-wing-images/ME-0012-000480.dw.png`: 0.446 → 0.339 (IoU 0.97)
+- `RO-wing-images/RO-0018-AR-1-1987-004167.dw.png`: 0.584 → 0.478 (IoU 1.00)
+- `HR-wing-images/HR-0027-049-100192-L.dw.png`: 0.971 → 0.868 (IoU 1.00)
+- `PL-wing-images/PL-0235-LP-084-100358-R.dw.png`: 0.409 → 0.307 (IoU 1.00)
+- `skrzydełka 2026 świętokrzyskie/IMG_6482.JPG`: 0.860 → 0.757 (IoU 0.97)
+- `HR-wing-images/HR-0089-159-100502-L.dw.png`: 0.806 → 0.704 (IoU 1.00)
+- `GR-wing-images/GR-0103-2005-TR-013-5.dw.png`: 0.867 → 0.766 (IoU 1.00)
+- `RO-wing-images/RO-0078-DB-9-1996-005546.dw.png`: 0.916 → 0.815 (IoU 1.00)
