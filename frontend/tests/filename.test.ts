@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { renamedFilename } from "../src/utils/filename.ts";
+import {
+  isPngFile,
+  needsPngConversion,
+  renamedFilename,
+  toPngFilename,
+} from "../src/utils/filename.ts";
 
 // ---- the name that a photo gets when a name is typed for it, before it is made different from the names of the other photos
 test("a name typed without an extension gets the extension of the photo", () => {
@@ -62,4 +67,37 @@ test("text typed after the ending of a processed photo also stays, and .dw.png g
 
 test("only the extension at the very end of the typed name is taken off", () => {
   assert.equal(renamedFilename("a.JPG.JPG", "IMG_6466.JPG"), "a.JPG.JPG");
+});
+
+// ---- the pictures that are converted to PNG before they are processed, and the names they get
+const fileOf = (name: string, type: string) => new File([new Uint8Array([0])], name, { type });
+
+test("a PNG with a *.png name is not converted", () => {
+  assert.equal(needsPngConversion(fileOf("wing.png", "image/png")), false);
+  assert.equal(needsPngConversion(fileOf("wing.PNG", "")), false);
+});
+
+test("every other format is converted to PNG", () => {
+  assert.equal(needsPngConversion(fileOf("wing.jpg", "image/jpeg")), true);
+  assert.equal(needsPngConversion(fileOf("wing.JPEG", "")), true);
+  assert.equal(needsPngConversion(fileOf("wing.webp", "image/webp")), true);
+  assert.equal(needsPngConversion(fileOf("wing.bmp", "image/bmp")), true);
+  assert.equal(needsPngConversion(fileOf("wing.gif", "image/gif")), true);
+  assert.equal(needsPngConversion(fileOf("wing.avif", "image/avif")), true);
+  // A picture of another format with a *.png name.
+  assert.equal(needsPngConversion(fileOf("wing.png", "image/webp")), true);
+});
+
+test("a crop (a PNG that keeps the name of its photo) is only renamed", () => {
+  const crop = fileOf("IMG_1.webp", "image/png");
+  assert.equal(isPngFile(crop), true);
+  assert.equal(needsPngConversion(crop), true);
+});
+
+test("the extension of every format is replaced by .png", () => {
+  for (const ext of ["jpg", "JPEG", "webp", "bmp", "GIF", "avif"]) {
+    assert.equal(toPngFilename(`IMG_6466.${ext}`), "IMG_6466.png");
+  }
+  assert.equal(toPngFilename("wing.01.webp"), "wing.01.png");
+  assert.equal(toPngFilename("  "), "image.png");
 });

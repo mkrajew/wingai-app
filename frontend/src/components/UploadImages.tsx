@@ -136,6 +136,10 @@ function DropZoneArea({ addFiles }: DropZoneAreaProps) {
     accept: {
       "image/png": [".png"],
       "image/jpeg": [".jpg", ".jpeg"],
+      "image/webp": [".webp"],
+      "image/bmp": [".bmp"],
+      "image/gif": [".gif"],
+      "image/avif": [".avif"],
     },
   });
   return (
