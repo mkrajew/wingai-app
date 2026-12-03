@@ -1,6 +1,9 @@
 // Compares the two versions of the detector in a run of bench/detector-regression.mjs and writes a report.
 //
-//   node bench/detector-compare.mjs [--out <folder of the run>] [--report <file.md>]
+//   node bench/detector-compare.mjs [--out <folder of the run>] [--report <file.md>] [--area-below <scale>]
+//
+// --area-below s: what a detector would give that shrinks by areas only when the photo is shrunk to less than s of its size (the
+// scale of the letterbox, min(640 / w, 640 / h)), and bilinearly otherwise: for the other photos its detections are the old ones.
 //
 // For every photo: the detections of each version (the detector keeps those of 0.25 and more) are paired by the overlap (IoU) of
 // their rotated rectangles, the best pairs first, a pair needing IoU >= 0.5. A detection of the old version without a pair has
@@ -18,6 +21,8 @@ const args = Object.fromEntries(
 const OUT = resolve(args.out ?? join(frontend, "..", "bench-results", "detector-downscale"));
 const REPORT = resolve(args.report ?? join(OUT, "report.md"));
 const MATCH_IOU = 0.5;
+const AREA_BELOW = args["area-below"] ? Number(args["area-below"]) : null;
+const INPUT = 640;
 
 // ─── geometry ────────────────────────────────────────────────────────────────
 
@@ -130,6 +135,9 @@ for (const line of readFileSync(join(OUT, "results.jsonl"), "utf8").split("\n"))
   const r = JSON.parse(line);
   if (!r.error || !latest.has(r.path) || latest.get(r.path).error) latest.set(r.path, r);
 }
+if (AREA_BELOW !== null) {
+  for (const r of latest.values()) if (!r.error && Math.min(INPUT / r.w, INPUT / r.h) >= AREA_BELOW) r.new = r.old;
+}
 const errors = [...latest.values()].filter((r) => r.error);
 const photos = [...latest.values()].filter((r) => !r.error).map(comparePhoto);
 
@@ -189,6 +197,7 @@ out(
   "# Detector: bilinear vs area shrinking, regression over all photos",
   "",
   `- old: \`${meta.old.rev}\` ${meta.old.sha.slice(0, 12)} (bilinear, as Ultralytics); new: ${meta.new.sha.slice(0, 12)} (frontend/src tree ${meta.new.srcTree?.slice(0, 12)}; shrinking by areas)`,
+  ...(AREA_BELOW !== null ? [`- **variant: areas only when the photo is shrunk to less than ${AREA_BELOW} of its size; for the other photos "new" is the old result**`] : []),
   `- model: \`detector.onnx\` sha256 ${meta.model.sha256}`,
   `- data: \`${meta.data}\`, ${photos.length} photos compared, ${errors.length} failed`,
   `- both versions are the app's own \`utils/yoloDetector.ts\`, run in Chrome without a window (bench/detector-regression.mjs); the detector keeps detections of 0.25 and more`,

@@ -139,9 +139,16 @@ function progress() {
   console.log(`${new Date().toISOString().slice(11, 19)} ${finished}/${queue.length} (${failed} failed), ${rate.toFixed(2)}/s, about ${eta} min left`);
 }
 
+// a page that has run many photos grows (about 1 GB in an hour) and gets slow, so a worker starts a new Chrome now and then
+const RECYCLE = 200;
+
 async function worker(id) {
   let page = await openPage();
-  for (;;) {
+  for (let n = 1; ; n += 1) {
+    if (n % RECYCLE === 0) {
+      await page.context().browser().close().catch(() => {});
+      page = await openPage();
+    }
     const i = queue.length - remaining.length;
     const p = remaining.shift();
     if (!p) break;
