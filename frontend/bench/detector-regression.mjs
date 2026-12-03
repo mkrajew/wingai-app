@@ -1,0 +1,169 @@
+// Runs two versions of the app's wing detector (utils/yoloDetector.ts) on every photo of a data folder, in Chrome without a window,
+// and writes what each of them found. The "new" version is the working tree, the "old" one is utils/ of a git revision (main by
+// default), taken out with git archive. Both run the real TypeScript of the app, served by Vite, with the same model.
+//
+//   node bench/detector-regression.mjs [--data <folder>] [--out <folder>] [--old <rev>] [--workers 6] [--folders a,b] [--limit n]
+//
+// The results go to <out>/results.jsonl, one line a photo, written as they come; a run that is started again skips the photos that
+// are done (a photo that failed is tried again). bench/detector-compare.mjs compares the two versions and writes the report.
+// Needs the npm packages of the frontend (playwright-core included) and Google Chrome.
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+
+const frontend = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = resolve(frontend, "..");
+
+const args = Object.fromEntries(
+  process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1]?.startsWith("--") ? "true" : all[i + 1]]] : acc), []),
+);
+const DATA = resolve(args.data ?? "C:/Users/X/projects/bees/data/raw");
+const OUT = resolve(args.out ?? join(repo, "bench-results", "detector-downscale"));
+const OLD_REV = args.old ?? "main";
+const WORKERS = Number(args.workers ?? 6);
+const LIMIT = args.limit ? Number(args.limit) : Infinity;
+const MODEL = resolve(args.model ?? join(frontend, "public", "models", "detector.onnx"));
+const MODEL_SHA256 = args.sha256 ?? "ba453a597e59cf5f91855e854159bf7ea728e5c59f8ebc83630cd42f7d1c499d";
+// the folders of the photos: the default is the sheets of Pulawy, the 2026 photos, BM and every *-wing-images
+const FOLDERS = args.folders
+  ? args.folders.split(",")
+  : ["pulawy", "skrzydełka 2026 świętokrzyskie", "skrzydła-BM", ...readdirSync(DATA).filter((d) => d.endsWith("-wing-images")).sort()];
+const PICTURE = new Set([".png", ".jpg", ".jpeg"]);
+
+const git = (...a) => {
+  const r = spawnSync("git", ["-C", repo, ...a], { encoding: "buffer", maxBuffer: 1 << 28 });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return r.stdout;
+};
+
+// ─── the model, the versions, the photos ─────────────────────────────────────
+
+const modelSha = createHash("sha256").update(readFileSync(MODEL)).digest("hex");
+if (modelSha !== MODEL_SHA256) throw new Error(`the model ${MODEL} has sha256 ${modelSha}, expected ${MODEL_SHA256}`);
+
+const oldSha = git("rev-parse", OLD_REV).toString().trim();
+const newSha = git("rev-parse", "HEAD").toString().trim();
+// the tree of frontend/src: commits that change only the bench or the report keep it
+const newSrc = git("rev-parse", "HEAD:frontend/src").toString().trim();
+const dirty = git("status", "--porcelain", "--", "frontend/src").toString().trim() !== "";
+const tree = join(frontend, "bench", ".trees", oldSha.slice(0, 12));
+if (!existsSync(join(tree, "frontend", "src", "utils", "yoloDetector.ts"))) {
+  mkdirSync(tree, { recursive: true });
+  const tar = git("archive", "--format=tar", oldSha, "frontend/src/utils");
+  const r = spawnSync("tar", ["-x", "-f", "-"], { input: tar, cwd: tree });
+  if (r.status !== 0) throw new Error(`tar: ${r.stderr}`);
+}
+const versions = {
+  old: "/" + relative(frontend, join(tree, "frontend", "src", "utils", "yoloDetector.ts")).replaceAll("\\", "/"),
+  new: "/src/utils/yoloDetector.ts",
+};
+
+function* walk(dir) {
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) yield* walk(p);
+    else if (PICTURE.has(extname(e.name).toLowerCase())) yield p;
+  }
+}
+const photos = FOLDERS.flatMap((f) => [...walk(join(DATA, f))].map((p) => ({ abs: p, path: relative(DATA, p).replaceAll("\\", "/"), folder: f })));
+
+mkdirSync(OUT, { recursive: true });
+const RESULTS = join(OUT, "results.jsonl");
+const meta = { data: DATA, old: { rev: OLD_REV, sha: oldSha }, new: { sha: newSha, srcTree: newSrc, dirtySrc: dirty }, model: { path: MODEL, sha256: modelSha } };
+const metaFile = join(OUT, "meta.json");
+if (existsSync(metaFile)) {
+  const before = JSON.parse(readFileSync(metaFile, "utf8"));
+  if (before.old.sha !== oldSha || before.new.srcTree !== newSrc || before.new.dirtySrc || dirty || before.model.sha256 !== modelSha) {
+    throw new Error(`${OUT} holds results of other versions (${JSON.stringify(before)}); give another --out`);
+  }
+}
+writeFileSync(metaFile, JSON.stringify({ ...meta, folders: FOLDERS }, null, 1));
+
+const done = new Set();
+if (existsSync(RESULTS)) {
+  for (const line of readFileSync(RESULTS, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    const r = JSON.parse(line);
+    if (!r.error) done.add(r.path);
+  }
+}
+const queue = photos.filter((p) => !done.has(p.path)).slice(0, LIMIT);
+console.log(`old ${OLD_REV} ${oldSha.slice(0, 12)}, new HEAD ${newSha.slice(0, 12)}${dirty ? " + changes in frontend/src" : ""}, model sha256 ${modelSha.slice(0, 12)}`);
+console.log(`${photos.length} photos in ${FOLDERS.length} folders, ${done.size} done, ${queue.length} to go, ${WORKERS} workers`);
+if (!queue.length) process.exit(0);
+
+// ─── Vite and Chrome ─────────────────────────────────────────────────────────
+
+process.chdir(frontend); // vite.config.ts finds the ONNX runtime files from the working directory
+const server = await createServer({ root: frontend, configFile: join(frontend, "vite.config.ts"), logLevel: "error", server: { port: 5299, strictPort: false } });
+await server.listen();
+const base = server.resolvedUrls.local[0].replace(/\/$/, "");
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const byIndex = new Map(queue.map((p, i) => [String(i), p]));
+const TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
+
+async function openPage() {
+  const context = await browser.newContext();
+  await context.route("**/__model", (route) => route.fulfill({ path: MODEL, contentType: "application/octet-stream" }));
+  await context.route("**/__img/*", (route) => {
+    const p = byIndex.get(new URL(route.request().url()).pathname.split("/").pop());
+    if (!p) return route.fulfill({ status: 404 });
+    return route.fulfill({ path: p.abs, contentType: TYPES[extname(p.abs).toLowerCase()] });
+  });
+  const page = await context.newPage();
+  await page.goto(`${base}/bench/detector.html`);
+  await page.waitForFunction(() => "bench" in window, null, { timeout: 120000 });
+  const names = await page.evaluate(([m, v]) => window.bench.init(m, v), ["/__model", versions]);
+  if (names.join() !== "old,new") throw new Error(`the page loaded ${names}`);
+  return page;
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms)));
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+let finished = 0;
+let failed = 0;
+const started = Date.now();
+function progress() {
+  const s = (Date.now() - started) / 1000;
+  const rate = finished / s;
+  const eta = rate > 0 ? Math.round((queue.length - finished) / rate / 60) : "?";
+  console.log(`${new Date().toISOString().slice(11, 19)} ${finished}/${queue.length} (${failed} failed), ${rate.toFixed(2)}/s, about ${eta} min left`);
+}
+
+async function worker(id) {
+  let page = await openPage();
+  for (;;) {
+    const i = queue.length - remaining.length;
+    const p = remaining.shift();
+    if (!p) break;
+    try {
+      const r = await withTimeout(page.evaluate((u) => window.bench.run(u), `/__img/${i}`), 600000);
+      appendFileSync(RESULTS, JSON.stringify({ path: p.path, folder: p.folder, ...r }) + "\n");
+    } catch (e) {
+      failed += 1;
+      appendFileSync(RESULTS, JSON.stringify({ path: p.path, folder: p.folder, error: String(e?.message ?? e).slice(0, 500) }) + "\n");
+      console.log(`worker ${id}: ${p.path}: ${String(e?.message ?? e).split("\n")[0]}`);
+      await page.context().close().catch(() => {});
+      page = await openPage();
+    }
+    finished += 1;
+    if (finished % 50 === 0) progress();
+  }
+  await page.context().close();
+}
+
+const remaining = [...queue];
+await Promise.all(Array.from({ length: WORKERS }, (_, id) => worker(id)));
+progress();
+await browser.close();
+await server.close();
+console.log(`done: ${RESULTS}`);
+process.exit(0);
