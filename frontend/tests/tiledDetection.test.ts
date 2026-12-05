@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cropRGBA, cutByTile, mergeDetections, sameWing, tileGrid, toPhoto } from "../src/utils/tiledDetection.ts";
+import { canDetectPrecisely, cropRGBA, cutByTile, mergeDetections, sameWing, tileGrid, toPhoto } from "../src/utils/tiledDetection.ts";
 import type { DetectionBox } from "../src/utils/tiledDetection.ts";
 
 /** A detection with centre (cx, cy), sides w x h and an angle (radians), with its corners as utils/obb.ts obbCorners makes them. */
@@ -13,6 +13,14 @@ function det(cx: number, cy: number, w: number, h: number, confidence: number, a
   const ys = corners.map((p) => p[1]);
   return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys), confidence, cx, cy, corners };
 }
+
+test("only photos shrunk more than 4 times for the model are detected on tiles", () => {
+  assert.equal(canDetectPrecisely(5782, 3946), true); // a sheet of 15 wings
+  assert.equal(canDetectPrecisely(3456, 5184), true); // a photo of the 2026 series, upright
+  assert.equal(canDetectPrecisely(2560, 1920), false); // shrunk exactly 4 times
+  assert.equal(canDetectPrecisely(2561, 100), true);
+  assert.equal(canDetectPrecisely(900, 320), false); // a crop of one wing
+});
 
 test("the 2 x 2 tiles cover the photo, overlap, and every wing of a sheet lies whole in one of them", () => {
   const [W, H] = [5782, 3946];

@@ -4,6 +4,7 @@ import { formatBytes } from "../utils";
 import type { ImageFile, Detection } from "../App";
 import { mainDetectionIndex } from "../utils/mainDetection";
 import { inCheckbox, tagFrame } from "../utils/obb";
+import { canDetectPrecisely } from "../utils/tiledDetection";
 import { useT } from "../i18n";
 
 const CHECKBOX_SIZE = 14;
@@ -622,24 +623,27 @@ export default function ImagePreviewModal({
                   )}
                 </>
               )}
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-primary d-flex align-items-center gap-2"
-                title={t.detectPreciselyHint}
-                disabled={isDetecting || isTransforming}
-                onClick={() => {
-                  if (previewIndex !== null) onDetectPrecisely(previewIndex);
-                }}
-              >
-                {isDetecting && (
-                  <span
-                    className="spinner-border spinner-border-sm"
-                    role="status"
-                    aria-hidden="true"
-                  />
-                )}
-                {t.detectPrecisely}
-              </button>
+              {previewDimensions &&
+                canDetectPrecisely(previewDimensions.width, previewDimensions.height) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary d-flex align-items-center gap-2"
+                    title={t.detectPreciselyHint}
+                    disabled={isDetecting || isTransforming}
+                    onClick={() => {
+                      if (previewIndex !== null) onDetectPrecisely(previewIndex);
+                    }}
+                  >
+                    {isDetecting && (
+                      <span
+                        className="spinner-border spinner-border-sm"
+                        role="status"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {t.detectPrecisely}
+                  </button>
+              )}
             </div>
           )}
           <button

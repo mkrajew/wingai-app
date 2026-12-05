@@ -9,7 +9,7 @@ import * as ort from "onnxruntime-web/wasm";
 import { MODEL_URL, CACHE_NAME } from "./modelCache";
 import { shrinkAreaRGB } from "./areaResize";
 import { axisAlignedGeometry, decodeObbRows } from "./obb";
-import { cropRGBA, cutByTile, mergeDetections, tileGrid, toPhoto } from "./tiledDetection";
+import { canDetectPrecisely, cropRGBA, cutByTile, mergeDetections, tileGrid, toPhoto } from "./tiledDetection";
 
 // Serve WASM/MJS files from the root so their filenames stay unhashed.
 // The ortAssetsPlugin in vite.config.ts copies them there during build
@@ -538,7 +538,7 @@ export async function detectFromUrl(
  * Detects on the whole photo and on its four overlapping quarters, and puts the detections together
  * (see tiledDetection.ts). The model sees every wing about twice as big, which finds the wings of a
  * sheet of many that the whole photo misses. It runs the model five times, so it is only done when
- * asked for, from the preview.
+ * asked for, from the preview, and only on a photo whose longer side is over PRECISE_MIN_SIDE.
  */
 export async function detectPreciselyFromUrl(
   url: string,
@@ -548,6 +548,8 @@ export async function detectPreciselyFromUrl(
   const img = await loadImage(url);
   const photo = readPixels(img);
   const all = await detectPixels(session, inputShape, photo, classNames);
+  // a photo that is not big is detected as Detect does it
+  if (!canDetectPrecisely(photo.width, photo.height)) return all;
   for (const tile of tileGrid(photo.width, photo.height)) {
     const part = { data: cropRGBA(photo.data, photo.width, tile), width: tile.width, height: tile.height };
     const dets = await detectPixels(session, inputShape, part, classNames);

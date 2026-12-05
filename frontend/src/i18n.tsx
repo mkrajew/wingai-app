@@ -197,7 +197,7 @@ preview: "Preview",
   extractWings: "Extract wings",
   detectPrecisely: "Detect more precisely",
   detectPreciselyHint:
-    "Detects again on the whole photo and on its four overlapping parts, where every wing looks bigger. Slower; finds wings of a sheet of many that were missed. Replaces the detections of this photo.",
+    "Detects again on the whole photo and on its four overlapping parts, where every wing looks bigger. Slower; finds wings of a sheet of many that were missed. Replaces the detections of this photo. Shown for photos whose longer side is over 2560 px.",
   skipProcessing: "Skip",
   processImage: "Process",
   flipHorizontal: "↔ Flip H",
@@ -229,7 +229,7 @@ preview: "Preview",
     {
       step: "Review bounding boxes",
       detail:
-        'Open a preview to see all detected bounding boxes. The green box is used for cropping — if multiple wings are detected, click a box to select it as the crop target. To extract wings as separate images, click "Extract wings". Use the checkbox on each box to control which ones are included in the extraction. If wings of a sheet with many wings were missed, click "Detect more precisely": it detects again on four overlapping parts of the photo (slower) and replaces its boxes.',
+        'Open a preview to see all detected bounding boxes. The green box is used for cropping — if multiple wings are detected, click a box to select it as the crop target. To extract wings as separate images, click "Extract wings". Use the checkbox on each box to control which ones are included in the extraction. If wings of a sheet with many wings were missed, click "Detect more precisely" (for photos whose longer side is over 2560 px): it detects again on four overlapping parts of the photo (slower) and replaces its boxes.',
     },
     {
       step: "Process",
@@ -369,7 +369,7 @@ preview: "Podgląd",
   extractWings: "Wyodrębnij skrzydła",
   detectPrecisely: "Wykryj dokładniej",
   detectPreciselyHint:
-    "Wykrywa jeszcze raz na całym zdjęciu i na jego czterech zachodzących na siebie częściach, na których każde skrzydło jest większe. Wolniej; znajduje pominięte skrzydła na arkuszu z wieloma skrzydłami. Zastępuje wykrycia tego zdjęcia.",
+    "Wykrywa jeszcze raz na całym zdjęciu i na jego czterech zachodzących na siebie częściach, na których każde skrzydło jest większe. Wolniej; znajduje pominięte skrzydła na arkuszu z wieloma skrzydłami. Zastępuje wykrycia tego zdjęcia. Dostępne dla zdjęć, których dłuższy bok ma ponad 2560 px.",
   skipProcessing: "Pomiń",
   processImage: "Przetwarzaj",
   flipHorizontal: "↔ Odwróć poziomo",
@@ -401,7 +401,7 @@ preview: "Podgląd",
     {
       step: "Przejrzyj ramki",
       detail:
-        'Otwórz podgląd, aby zobaczyć wszystkie wykryte ramki. Zielona ramka wskazuje obszar przycinania — jeśli na zdjęciu wykryto więcej skrzydeł, należy kliknąć wybraną ramkę, aby ją ustawić jako obszar docelowy. Aby wyodrębnić skrzydła jako osobne pliki, kliknij „Wyodrębnij skrzydła". Pola wyboru przy poszczególnych ramkach umożliwiają określenie, które z nich zostaną uwzględnione w eksporcie. Jeśli na arkuszu z wieloma skrzydłami część z nich nie została wykryta, kliknij „Wykryj dokładniej": wykrywanie zostanie powtórzone na czterech zachodzących na siebie częściach zdjęcia (wolniej), a jego ramki zastąpione nowymi.',
+        'Otwórz podgląd, aby zobaczyć wszystkie wykryte ramki. Zielona ramka wskazuje obszar przycinania — jeśli na zdjęciu wykryto więcej skrzydeł, należy kliknąć wybraną ramkę, aby ją ustawić jako obszar docelowy. Aby wyodrębnić skrzydła jako osobne pliki, kliknij „Wyodrębnij skrzydła". Pola wyboru przy poszczególnych ramkach umożliwiają określenie, które z nich zostaną uwzględnione w eksporcie. Jeśli na arkuszu z wieloma skrzydłami część z nich nie została wykryta, kliknij „Wykryj dokładniej" (dla zdjęć, których dłuższy bok ma ponad 2560 px): wykrywanie zostanie powtórzone na czterech zachodzących na siebie częściach zdjęcia (wolniej), a jego ramki zastąpione nowymi.',
     },
     {
       step: "Przetwórz",

@@ -25,6 +25,18 @@ export type DetectionBox = {
 /** A part of the photo, in photo pixels. */
 export type Tile = { x: number; y: number; width: number; height: number };
 
+/**
+ * Only a photo whose longer side is over this many pixels is detected on its tiles: it is shrunk more than 4 times
+ * for the 640 px input of the model. On a smaller photo the model already sees a wing big, and the tiles, which see
+ * only parts of a wing, give boxes on those parts.
+ */
+export const PRECISE_MIN_SIDE = 4 * 640;
+
+/** Whether "Detect more precisely" can help with a photo of this size. */
+export function canDetectPrecisely(width: number, height: number): boolean {
+  return Math.max(width, height) > PRECISE_MIN_SIDE;
+}
+
 /** The part of the photo that one tile covers along each side: 5/8, so neighbouring tiles overlap by a quarter of the photo. */
 export const TILE_FRACTION = 0.625;
 /** A detection of a tile that comes this close to an edge of the tile inside the photo (a fraction of the tile) is cut by it. */
