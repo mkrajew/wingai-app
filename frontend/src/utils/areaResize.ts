@@ -1,10 +1,12 @@
 /**
- * Shrinking a plane of 8 bit values by averaging areas.
+ * Shrinking a plane of 8 bit values, or the RGB of RGBA pixels, by averaging areas.
  *
  * It does what OpenCV's `cv2.resize(plane, size, interpolation=cv2.INTER_AREA)` does, in the same float32 arithmetic and in the same
  * order, so that the result is the same byte for byte. The templates that read the pose of a wing (see poseFromPixels.ts) were made
  * from pictures shrunk by OpenCV, and a picture that is shrunk the same way gives the same reading. The vectors that the tests
  * compare with (tests/fixtures/pose-golden.json) were made by a Python reference that shrinks the pictures with OpenCV.
+ * The wing detector (yoloDetector.ts) shrinks a big photo (more than 4 times) for the model with it too: every pixel of the result is the mean of all the
+ * source pixels under it, so thin veins are not lost when a big photo is shrunk many times.
  */
 
 type Plane = Uint8Array | Uint8ClampedArray;
@@ -60,8 +62,27 @@ function toByte(v: number): number {
  * enlarge it by interpolation, which is not what is wanted here). A plane of the target size is copied.
  */
 export function shrinkArea(source: Plane, w: number, h: number, outW: number, outH: number): Uint8Array | null {
+  return shrink(source, w, h, outW, outH, 1, 1);
+}
+
+/**
+ * The RGBA pixels `rgba` (w x h, 4 bytes a pixel, as a canvas gives them) shrunk to outW x outH as RGB (3 bytes a pixel, the
+ * alpha is dropped), or null when the picture is smaller than that in either direction. Every channel is shrunk as
+ * `shrinkArea` shrinks a plane, which is what `cv2.resize(rgb, size, interpolation=cv2.INTER_AREA)` does to every channel.
+ */
+export function shrinkAreaRGB(rgba: Plane, w: number, h: number, outW: number, outH: number): Uint8Array | null {
+  return shrink(rgba, w, h, outW, outH, 4, 3);
+}
+
+// The first `channels` of every pixel of `source`, whose pixels are `stride` bytes apart, shrunk; the result has `channels` bytes a pixel.
+function shrink(source: Plane, w: number, h: number, outW: number, outH: number, stride: number, channels: number): Uint8Array | null {
   if (w < outW || h < outH) return null;
-  if (w === outW && h === outH) return Uint8Array.from(source);
+  if (w === outW && h === outH) {
+    if (stride === channels) return Uint8Array.from(source);
+    const copy = new Uint8Array(w * h * channels);
+    for (let p = 0; p < w * h; p += 1) for (let c = 0; c < channels; c += 1) copy[p * channels + c] = source[p * stride + c];
+    return copy;
+  }
 
   // OpenCV works out the scale from the ratio of the sizes, as a double
   const scaleX = 1 / (outW / w);
@@ -69,44 +90,56 @@ export function shrinkArea(source: Plane, w: number, h: number, outW: number, ou
   const wholeX = Math.round(scaleX);
   const wholeY = Math.round(scaleY);
   if (Math.abs(scaleX - wholeX) < Number.EPSILON && Math.abs(scaleY - wholeY) < Number.EPSILON) {
-    return shrinkWhole(source, w, outW, outH, wholeX, wholeY);
+    return shrinkWhole(source, w, outW, outH, wholeX, wholeY, stride, channels);
   }
 
   const xs = areaWeights(w, outW, scaleX);
   const ys = areaWeights(h, outH, scaleY);
-  const out = new Uint8Array(outW * outH);
-  const row = new Float32Array(outW);
-  const sum = new Float32Array(outW);
+  // where the source pixels of the entries of xs start in a row
+  const xOffset = xs.si.map((sx) => sx * stride);
+  const rowLength = outW * channels;
+  const out = new Uint8Array(outH * rowLength);
+  const row = new Float32Array(rowLength);
+  const sum = new Float32Array(rowLength);
   for (let dy = 0; dy < outH; dy += 1) {
     sum.fill(0);
     for (let j = ys.start[dy]; j < ys.start[dy + 1]; j += 1) {
-      const base = ys.si[j] * w;
+      const base = ys.si[j] * w * stride;
       const beta = ys.alpha[j];
       for (let dx = 0; dx < outW; dx += 1) {
-        let acc = 0;
-        for (let k = xs.start[dx]; k < xs.start[dx + 1]; k += 1) acc = fround(acc + fround(source[base + xs.si[k]] * xs.alpha[k]));
-        row[dx] = acc;
+        const from = xs.start[dx];
+        const to = xs.start[dx + 1];
+        for (let c = 0; c < channels; c += 1) {
+          let acc = 0;
+          for (let k = from; k < to; k += 1) acc = fround(acc + fround(source[base + xOffset[k] + c] * xs.alpha[k]));
+          row[dx * channels + c] = acc;
+        }
       }
-      for (let dx = 0; dx < outW; dx += 1) sum[dx] = fround(sum[dx] + fround(beta * row[dx]));
+      for (let i = 0; i < rowLength; i += 1) sum[i] = fround(sum[i] + fround(beta * row[i]));
     }
-    for (let dx = 0; dx < outW; dx += 1) out[dy * outW + dx] = toByte(sum[dx]);
+    const o = dy * rowLength;
+    for (let i = 0; i < rowLength; i += 1) out[o + i] = toByte(sum[i]);
   }
   return out;
 }
 
 // OpenCV's resizeAreaFast: the sizes are whole multiples of the target size, so every target pixel is the mean of a block.
-function shrinkWhole(source: Plane, w: number, outW: number, outH: number, kx: number, ky: number): Uint8Array {
-  const out = new Uint8Array(outW * outH);
+function shrinkWhole(
+  source: Plane, w: number, outW: number, outH: number, kx: number, ky: number, stride: number, channels: number,
+): Uint8Array {
+  const out = new Uint8Array(outW * outH * channels);
   const scale = fround(1 / (kx * ky));
   for (let dy = 0; dy < outH; dy += 1) {
     for (let dx = 0; dx < outW; dx += 1) {
-      let sum = 0;
-      for (let j = 0; j < ky; j += 1) {
-        const base = (dy * ky + j) * w + dx * kx;
-        for (let i = 0; i < kx; i += 1) sum += source[base + i];
+      for (let c = 0; c < channels; c += 1) {
+        let sum = 0;
+        for (let j = 0; j < ky; j += 1) {
+          const base = ((dy * ky + j) * w + dx * kx) * stride + c;
+          for (let i = 0; i < kx; i += 1) sum += source[base + i * stride];
+        }
+        // OpenCV has a vectorised version of the 2 x 2 case that rounds a tie up
+        out[(dy * outW + dx) * channels + c] = kx === 2 && ky === 2 ? (sum + 2) >> 2 : toByte(fround(fround(sum) * scale));
       }
-      // OpenCV has a vectorised version of the 2 x 2 case that rounds a tie up
-      out[dy * outW + dx] = kx === 2 && ky === 2 ? (sum + 2) >> 2 : toByte(fround(fround(sum) * scale));
     }
   }
   return out;

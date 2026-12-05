@@ -25,3 +25,6 @@ dist-ssr
 
 public/models/*
 !public/models/.gitkeep
+
+# Versions of the detector taken out of git by bench/detector-regression.mjs
+bench/.trees/
