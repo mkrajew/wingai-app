@@ -90,6 +90,8 @@ export type Translations = {
   confidenceOn: string;
   confidenceOff: string;
   extractWings: string;
+  detectPrecisely: string;
+  detectPreciselyHint: string;
   skipProcessing: string;
   processImage: string;
   flipHorizontal: string;
@@ -193,6 +195,9 @@ preview: "Preview",
   confidenceOn: "Confidence on",
   confidenceOff: "Confidence off",
   extractWings: "Extract wings",
+  detectPrecisely: "Detect more precisely",
+  detectPreciselyHint:
+    "Detects again on the whole photo and on its four overlapping parts, where every wing looks bigger. Slower; finds wings of a sheet of many that were missed. Replaces the detections of this photo.",
   skipProcessing: "Skip",
   processImage: "Process",
   flipHorizontal: "↔ Flip H",
@@ -362,6 +367,9 @@ preview: "Podgląd",
   confidenceOn: "Pewność włączona",
   confidenceOff: "Pewność wyłączona",
   extractWings: "Wyodrębnij skrzydła",
+  detectPrecisely: "Wykryj dokładniej",
+  detectPreciselyHint:
+    "Wykrywa jeszcze raz na całym zdjęciu i na jego czterech zachodzących na siebie częściach, na których każde skrzydło jest większe. Wolniej; znajduje pominięte skrzydła na arkuszu z wieloma skrzydłami. Zastępuje wykrycia tego zdjęcia.",
   skipProcessing: "Pomiń",
   processImage: "Przetwarzaj",
   flipHorizontal: "↔ Odwróć poziomo",

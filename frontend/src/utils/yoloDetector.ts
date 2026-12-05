@@ -9,6 +9,7 @@ import * as ort from "onnxruntime-web/wasm";
 import { MODEL_URL, CACHE_NAME } from "./modelCache";
 import { shrinkAreaRGB } from "./areaResize";
 import { axisAlignedGeometry, decodeObbRows } from "./obb";
+import { cropRGBA, cutByTile, mergeDetections, tileGrid, toPhoto } from "./tiledDetection";
 
 // Serve WASM/MJS files from the root so their filenames stay unhashed.
 // The ortAssetsPlugin in vite.config.ts copies them there during build
@@ -245,26 +246,26 @@ function resizeBilinearRGBA(
   return dst;
 }
 
-function preprocessImage(
-  img: HTMLImageElement,
-  inputShape: InputShape,
-): { tensor: ort.Tensor; scale: number; padX: number; padY: number } {
-  const { targetW, targetH, scaledW, scaledH, scale, padX, padY } =
-    computeLetterbox(img.naturalWidth, img.naturalHeight, inputShape);
+type Pixels = { data: Uint8ClampedArray; width: number; height: number };
 
-  // Read original-resolution pixels (no canvas scaling).
+// The RGBA pixels of the photo at its own resolution (no canvas scaling).
+function readPixels(img: HTMLImageElement): Pixels {
   const srcCanvas = document.createElement("canvas");
   srcCanvas.width = img.naturalWidth;
   srcCanvas.height = img.naturalHeight;
   const srcCtx = srcCanvas.getContext("2d");
   if (!srcCtx) throw new Error("Could not get 2D context");
   srcCtx.drawImage(img, 0, 0);
-  const { data: srcData } = srcCtx.getImageData(
-    0,
-    0,
-    img.naturalWidth,
-    img.naturalHeight,
-  );
+  const { data } = srcCtx.getImageData(0, 0, img.naturalWidth, img.naturalHeight);
+  return { data, width: img.naturalWidth, height: img.naturalHeight };
+}
+
+function preprocessPixels(
+  { data: srcData, width, height }: Pixels,
+  inputShape: InputShape,
+): { tensor: ort.Tensor; scale: number; padX: number; padY: number } {
+  const { targetW, targetH, scaledW, scaledH, scale, padX, padY } =
+    computeLetterbox(width, height, inputShape);
 
   // Shrunk a lot: by averaging areas (cv2.INTER_AREA); otherwise bilinearly
   // (cv2.INTER_LINEAR); then NCHW float32 with letterbox padding. Both give
@@ -272,21 +273,8 @@ function preprocessImage(
   // only after that step.
   const resized: ArrayLike<number> =
     (scale < AREA_SHRINK_BELOW
-      ? shrinkAreaRGB(
-          srcData,
-          img.naturalWidth,
-          img.naturalHeight,
-          scaledW,
-          scaledH,
-        )
-      : null) ??
-    resizeBilinearRGBA(
-      srcData,
-      img.naturalWidth,
-      img.naturalHeight,
-      scaledW,
-      scaledH,
-    );
+      ? shrinkAreaRGB(srcData, width, height, scaledW, scaledH)
+      : null) ?? resizeBilinearRGBA(srcData, width, height, scaledW, scaledH);
 
   const pixels = targetW * targetH;
   const float32 = new Float32Array(3 * pixels);
@@ -505,20 +493,22 @@ function nms(dets: Detection[]): Detection[] {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-export async function detectFromUrl(
-  url: string,
-  classNames = CLASS_NAMES,
-): Promise<Detection[]> {
-  const { session, inputShape } = await getSession();
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
     el.onload = () => resolve(el);
     el.onerror = () => reject(new Error("Failed to load image for detection"));
     el.src = url;
   });
+}
 
-  const { tensor, scale, padX, padY } = preprocessImage(img, inputShape);
+async function detectPixels(
+  session: ort.InferenceSession,
+  inputShape: InputShape,
+  pixels: Pixels,
+  classNames: string[],
+): Promise<Detection[]> {
+  const { tensor, scale, padX, padY } = preprocessPixels(pixels, inputShape);
   const feeds = { [session.inputNames[0]]: tensor };
   const results = await session.run(feeds);
   const output = results[session.outputNames[0]];
@@ -526,11 +516,44 @@ export async function detectFromUrl(
 
   return decodeBoxes(
     output,
-    img.naturalWidth,
-    img.naturalHeight,
+    pixels.width,
+    pixels.height,
     scale,
     padX,
     padY,
     classNames,
   );
+}
+
+export async function detectFromUrl(
+  url: string,
+  classNames = CLASS_NAMES,
+): Promise<Detection[]> {
+  const { session, inputShape } = await getSession();
+  const img = await loadImage(url);
+  return detectPixels(session, inputShape, readPixels(img), classNames);
+}
+
+/**
+ * Detects on the whole photo and on its four overlapping quarters, and puts the detections together
+ * (see tiledDetection.ts). The model sees every wing about twice as big, which finds the wings of a
+ * sheet of many that the whole photo misses. It runs the model five times, so it is only done when
+ * asked for, from the preview.
+ */
+export async function detectPreciselyFromUrl(
+  url: string,
+  classNames = CLASS_NAMES,
+): Promise<Detection[]> {
+  const { session, inputShape } = await getSession();
+  const img = await loadImage(url);
+  const photo = readPixels(img);
+  const all = await detectPixels(session, inputShape, photo, classNames);
+  for (const tile of tileGrid(photo.width, photo.height)) {
+    const part = { data: cropRGBA(photo.data, photo.width, tile), width: tile.width, height: tile.height };
+    const dets = await detectPixels(session, inputShape, part, classNames);
+    for (const d of dets) {
+      if (!cutByTile(d, tile, photo.width, photo.height)) all.push(toPhoto(d, tile, photo.width, photo.height));
+    }
+  }
+  return mergeDetections(all);
 }

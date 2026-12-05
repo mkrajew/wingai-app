@@ -17,6 +17,7 @@ export type ImagePreviewModalProps = {
   onRename: (index: number, newName: string) => void;
   onToggleDetections: (index: number) => void;
   onDetectSingle: (index: number) => void;
+  onDetectPrecisely: (index: number) => void;
   onSelectDetection: (imageIndex: number, detIndex: number) => void;
   onToggleDetectionExclusion: (imageIndex: number, detIndex: number) => void;
   onExtractDetections: (imageIndex: number) => void;
@@ -36,6 +37,7 @@ export default function ImagePreviewModal({
   onRename,
   onToggleDetections,
   onDetectSingle,
+  onDetectPrecisely,
   onSelectDetection,
   onToggleDetectionExclusion,
   onExtractDetections,
@@ -584,41 +586,61 @@ export default function ImagePreviewModal({
               )}
               {t.detect}
             </button>
-          ) : previewImage.detections.length > 0 ? (
+          ) : (
             <div className="d-flex align-items-center gap-2">
+              {previewImage.detections.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className={`btn btn-sm d-flex align-items-center gap-2 ${
+                      showBoxes ? "btn-success" : "btn-outline-secondary"
+                    }`}
+                    onClick={() => {
+                      if (previewIndex !== null) onToggleDetections(previewIndex);
+                    }}
+                  >
+                    <Check size={14} />
+                    {showBoxes ? t.boundingBoxesOn : t.boundingBoxesOff}
+                  </button>
+                  {showBoxes && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${showConfidence ? "btn-success" : "btn-outline-secondary"}`}
+                      onClick={() => setShowConfidence((prev) => !prev)}
+                    >
+                      {showConfidence ? t.confidenceOn : t.confidenceOff}
+                    </button>
+                  )}
+                  {showBoxes && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary"
+                      onClick={() => { if (previewIndex !== null) onExtractDetections(previewIndex); }}
+                    >
+                      {t.extractWings}
+                    </button>
+                  )}
+                </>
+              )}
               <button
                 type="button"
-                className={`btn btn-sm d-flex align-items-center gap-2 ${
-                  showBoxes ? "btn-success" : "btn-outline-secondary"
-                }`}
+                className="btn btn-sm btn-outline-primary d-flex align-items-center gap-2"
+                title={t.detectPreciselyHint}
+                disabled={isDetecting || isTransforming}
                 onClick={() => {
-                  if (previewIndex !== null) onToggleDetections(previewIndex);
+                  if (previewIndex !== null) onDetectPrecisely(previewIndex);
                 }}
               >
-                <Check size={14} />
-                {showBoxes ? t.boundingBoxesOn : t.boundingBoxesOff}
+                {isDetecting && (
+                  <span
+                    className="spinner-border spinner-border-sm"
+                    role="status"
+                    aria-hidden="true"
+                  />
+                )}
+                {t.detectPrecisely}
               </button>
-              {showBoxes && (
-                <button
-                  type="button"
-                  className={`btn btn-sm ${showConfidence ? "btn-success" : "btn-outline-secondary"}`}
-                  onClick={() => setShowConfidence((prev) => !prev)}
-                >
-                  {showConfidence ? t.confidenceOn : t.confidenceOff}
-                </button>
-              )}
-              {showBoxes && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-primary"
-                  onClick={() => { if (previewIndex !== null) onExtractDetections(previewIndex); }}
-                >
-                  {t.extractWings}
-                </button>
-              )}
             </div>
-          ) : (
-            <div />
           )}
           <button
             type="button"
