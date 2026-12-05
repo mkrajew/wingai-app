@@ -5,7 +5,7 @@
  * order, so that the result is the same byte for byte. The templates that read the pose of a wing (see poseFromPixels.ts) were made
  * from pictures shrunk by OpenCV, and a picture that is shrunk the same way gives the same reading. The vectors that the tests
  * compare with (tests/fixtures/pose-golden.json) were made by a Python reference that shrinks the pictures with OpenCV.
- * The wing detector (yoloDetector.ts) shrinks a photo for the model with it too: every pixel of the result is the mean of all the
+ * The wing detector (yoloDetector.ts) shrinks a big photo (more than 4 times) for the model with it too: every pixel of the result is the mean of all the
  * source pixels under it, so thin veins are not lost when a big photo is shrunk many times.
  */
 

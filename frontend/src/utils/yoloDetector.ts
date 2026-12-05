@@ -2,8 +2,8 @@
  * Runs the wing detector (an Ultralytics YOLO model, AGPL-3.0) in the browser.
  *
  * The preprocessing and the decoding follow the Ultralytics inference, with one exception: a photo that is
- * shrunk for the model is shrunk by averaging areas (cv2.INTER_AREA), where Ultralytics interpolates
- * bilinearly (see preprocessImage). This TypeScript code is written separately and includes no Ultralytics code.
+ * shrunk more than 4 times for the model is shrunk by averaging areas (cv2.INTER_AREA), where Ultralytics
+ * interpolates bilinearly (see preprocessImage). This TypeScript code is written separately and includes no Ultralytics code.
  */
 import * as ort from "onnxruntime-web/wasm";
 import { MODEL_URL, CACHE_NAME } from "./modelCache";
@@ -54,6 +54,9 @@ const STRIDE = 32;
 const PAD_COLOR = 114;
 const CONF_THRESHOLD = 0.05;
 const IOU_THRESHOLD = 0.7;
+// A photo shrunk to less than this part of its size is shrunk by averaging areas, any other bilinearly
+// (see preprocessImage).
+const AREA_SHRINK_BELOW = 0.25;
 
 // ─── Session singleton ────────────────────────────────────────────────────────
 
@@ -112,12 +115,15 @@ async function getSession(): Promise<{
 //
 // Mirrors ultralytics.data.augment.LetterBox with the defaults used by
 // `predict()`: center=True, scaleup=True, value=(114,114,114), except for the
-// interpolation when the photo is shrunk: Ultralytics resizes bilinearly
-// (cv2.INTER_LINEAR) both ways, here a photo that is shrunk is averaged over
-// areas (cv2.INTER_AREA) and only one that is enlarged is resized bilinearly.
+// interpolation of a photo that is shrunk a lot: Ultralytics resizes
+// bilinearly (cv2.INTER_LINEAR), here a photo shrunk to less than
+// AREA_SHRINK_BELOW of its size is averaged over areas (cv2.INTER_AREA).
 // Bilinear shrinking reads just 2 x 2 source pixels for every pixel of the
 // result, so a big photo (5800 px shrunk about 9 times) loses its thin veins
-// and keeps its noise, and the model misses most of the wings on it. When the ONNX accepts dynamic spatial dims, we also mirror
+// and keeps its noise, and the model misses most of the wings on it. At milder
+// scales averaging brought no gain: over 27 816 photos the detections changed
+// both ways, and some photos of single wings lost their only one
+// (bench/reports/detector-downscale.md), so those stay bilinear. When the ONNX accepts dynamic spatial dims, we also mirror
 // `auto=True`, padding only to the next multiple of `STRIDE` — this is what
 // `YOLO('model.pt').predict(img)` does on a .pt model. Static-export ONNX
 // models force a fixed input size, so we fall back to square (or whatever
@@ -155,7 +161,7 @@ function computeLetterbox(
 }
 
 // Bilinear resize that matches cv2.resize(..., interpolation=cv2.INTER_LINEAR).
-// Used when the photo is enlarged; a photo that is shrunk goes through shrinkAreaRGB.
+// Used unless the photo is shrunk to less than AREA_SHRINK_BELOW of its size, which goes through shrinkAreaRGB.
 // OpenCV samples source pixels using center-aligned coordinates:
 //   src_x = (dst_x + 0.5) * (src_w / dst_w) - 0.5
 //   src_y = (dst_y + 0.5) * (src_h / dst_h) - 0.5
@@ -260,12 +266,12 @@ function preprocessImage(
     img.naturalHeight,
   );
 
-  // Shrunk by averaging areas (cv2.INTER_AREA), enlarged bilinearly
+  // Shrunk a lot: by averaging areas (cv2.INTER_AREA); otherwise bilinearly
   // (cv2.INTER_LINEAR); then NCHW float32 with letterbox padding. Both give
   // values rounded to uint8, as cv2.resize does: Ultralytics divides by 255
   // only after that step.
   const resized: ArrayLike<number> =
-    (scale < 1
+    (scale < AREA_SHRINK_BELOW
       ? shrinkAreaRGB(
           srcData,
           img.naturalWidth,
