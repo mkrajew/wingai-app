@@ -4,12 +4,20 @@ A sheet of 15 wings (`pulawy/01_00_01/01_00_28/01_00_732.png`, 5782×3946) gave 
 for the model, and bilinear shrinking (`cv2.INTER_LINEAR`, as Ultralytics does) reads only 2×2 source pixels for every pixel of
 the model input: the thin veins break up and the noise stays. Shrinking by averaging areas (`cv2.INTER_AREA`) finds all 15.
 
+**Decision**: the detector shrinks by averaging areas only when the photo is shrunk more than 4 times (scale < 0.25,
+`AREA_SHRINK_BELOW` in `utils/yoloDetector.ts`), bilinearly otherwise: variant B below. Shrinking by areas at every scale
+(variant A, commit 037aa0a) brought no gain at milder scales, and some photos of single wings lost their only detection.
+
+Variant B was computed from the run of variant A. The code of variant B was then run on 3 079 of the photos (`pulawy`, the 2026
+photos, BM, GR and ME, the last at scale 0.28, just above the threshold): the 319 photos shrunk more than 4 times gave exactly the
+detections of variant A, the other 2 760 exactly those of `main`. `01_00_732.png`: 5 → 15.
+
 ## What was run
 
 - **Code**: `utils/areaResize.ts` `shrinkAreaRGB` (the same float32 arithmetic as OpenCV; byte for byte equal to `cv2.INTER_AREA`
-  on every case of `tests/detectorShrink.test.ts`), used by `utils/yoloDetector.ts` whenever the photo is shrunk (scale < 1).
+  on every case of `tests/detectorShrink.test.ts`), used by `utils/yoloDetector.ts` whenever the photo was shrunk (scale < 1) in commit 037aa0a.
 - **Regression**: `bench/detector-regression.mjs` ran the app's own `utils/yoloDetector.ts` of `main` (86c75d1, bilinear) and of
-  this branch side by side, in Chrome without a window, with `detector.onnx` sha256 `ba453a59…1c499d`, on **all 27 816 photos** of
+  commit 037aa0a (variant A) side by side, in Chrome without a window, with `detector.onnx` sha256 `ba453a59…1c499d`, on **all 27 816 photos** of
   `bees/data/raw`: `pulawy`, `skrzydełka 2026 świętokrzyskie`, `skrzydła-BM` and every `*-wing-images`; 0 failures.
   `*.dw.png` are copies saved by IdentiFly (gray, often turned by 90°); they are counted, but shown apart in the reports.
 - **Comparison**: `bench/detector-compare.mjs`; detections paired by the IoU of their rotated rectangles; the main detection is the
@@ -33,7 +41,7 @@ Main detection (the most confident) per photo, old → new, by the scale of the 
 Below 0.2 every change is a gain. From 0.2 up the changes go both ways and cancel out: the model sees a slightly different
 picture, and detections near the threshold of 0.25 move over it in both directions.
 
-### Variant A: areas whenever the photo is shrunk (this branch as it is)
+### Variant A: areas whenever the photo is shrunk (commit 037aa0a)
 
 Full report: [detector-downscale-all.md](detector-downscale-all.md).
 
@@ -43,7 +51,7 @@ Full report: [detector-downscale-all.md](detector-downscale-all.md).
 - ME and RS (microscope circle, 2272×1704): 26 false boxes on the empty background disappear, 12 new false boxes appear.
 - 185 paired detections lose more than 0.1 of confidence (worst 0.99 → 0.32), about as many gain as much; the box stays.
 
-### Variant B: areas only when the photo is shrunk more than 4 times (scale < 0.25), bilinear otherwise
+### Variant B: areas only when the photo is shrunk more than 4 times (scale < 0.25), bilinear otherwise (the code now)
 
 Full report: [detector-downscale-below-0.25.md](detector-downscale-below-0.25.md). Computed from the same run: for a photo of scale
 ≥ 0.25 the detector does exactly what `main` does.
