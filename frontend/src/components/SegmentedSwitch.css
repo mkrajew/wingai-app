@@ -21,10 +21,10 @@
 }
 
 .seg-switch {
-  --seg: 3.4rem;
-  --h: 2.75rem;
-  --icon: 28px;
-  --pad: 4px;
+  --seg: 3rem;
+  --h: 2.4rem;
+  --icon: 24px;
+  --pad: 3px;
   --i: 0;
   position: relative;
   display: grid;

@@ -17,6 +17,7 @@ import {
   zoomView,
 } from "../utils/viewport";
 import ConfirmDialog from "./ConfirmDialog";
+import { Download } from "lucide-react";
 
 type ReviewImagesProps = {
   images: ImageFile[];
@@ -35,6 +36,8 @@ type ReviewImagesProps = {
   onBackToEdit: () => void;
   onReset: () => void;
   onDownloadNotice: () => void;
+  // True for a moment after a download starts: the Generate data button spins and a notice shows next to it.
+  isDownloading: boolean;
   // The two confirmation dialogs are opened from here and from App (the back button of the browser, the logo), so
   // App keeps whether they are open.
   isEditConfirmOpen: boolean;
@@ -69,6 +72,7 @@ function ReviewImagesContent({
   onBackToEdit,
   onReset,
   onDownloadNotice,
+  isDownloading,
   isEditConfirmOpen,
   isResetConfirmOpen,
   onEditConfirmOpenChange,
@@ -409,19 +413,50 @@ function ReviewImagesContent({
         </div>
       )}
       <div className="d-flex align-items-center w-100 gap-3">
-        <div className="d-flex align-items-center justify-content-between flex-grow-1">
+        {/* When the buttons do not fit next to the heading, they move below it, on the right,
+            instead of breaking their labels onto two lines */}
+        <div className="d-flex flex-wrap align-items-center justify-content-between row-gap-2 flex-grow-1">
           <h3 className="mb-0">
             {t.imageOf(index + 1, images.length)}
           </h3>
-          <div className="d-flex align-items-center gap-2">
-            <button
-              type="button"
-              className="btn btn-outline-secondary btn-sm"
-              onClick={() => setIsGenerateOpen(true)}
-              disabled={disableActions}
-            >
-              {t.generateData}
-            </button>
+          <div className="d-flex align-items-center gap-2 ms-auto text-nowrap">
+            <div className="position-relative">
+              {/* Floats to the left of the button, so nothing around it moves */}
+              {isDownloading && (
+                <div
+                  className="alert alert-success download-notice mb-0 py-0 px-2 small shadow-sm"
+                  role="status"
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>{t.downloadInProgress}</span>
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => setIsGenerateOpen(true)}
+                disabled={disableActions || isDownloading}
+                aria-busy={isDownloading}
+              >
+                {/* The hidden layer always holds the label and the spinner's room, so the
+                    button keeps one size whether the spinner shows or not */}
+                <span className="busy-label">
+                  <span className="busy-label-reserve" aria-hidden="true">
+                    {t.generateData}
+                    <span className="btn-spinner" />
+                  </span>
+                  <span>
+                    {t.generateData}
+                    {isDownloading && (
+                      <span
+                        className="spinner-border btn-spinner text-warning"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
+                </span>
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-outline-secondary btn-sm"

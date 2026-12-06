@@ -1266,7 +1266,7 @@ function App() {
           className="mb-3"
           style={{
             display: "grid",
-            gridTemplateColumns: "auto 1fr auto",
+            gridTemplateColumns: "auto 1fr",
             alignItems: "center",
             columnGap: "0.75rem",
           }}
@@ -1289,15 +1289,6 @@ function App() {
               style={{ height: "100px", width: "auto" }}
             />
           </button>
-          {showDownloadNotice && (
-            <div
-              className="alert alert-success py-2 px-3 mb-0 small"
-              role="status"
-              style={{ justifySelf: "center" }}
-            >
-              {t.downloadInProgress}
-            </div>
-          )}
           <div
             className="d-flex flex-wrap align-items-center justify-content-end row-gap-4"
             // 0.75rem keeps the header on one line down to 1200px, with the wider theme switch
@@ -1415,6 +1406,7 @@ function App() {
             onReset={resetAll}
             onClearCheck={clearCheckForIndex}
             onDownloadNotice={triggerDownloadNotice}
+            isDownloading={showDownloadNotice}
             isEditConfirmOpen={isEditConfirmOpen}
             isResetConfirmOpen={isResetConfirmOpen}
             onEditConfirmOpenChange={setIsEditConfirmOpen}

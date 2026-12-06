@@ -103,20 +103,18 @@ export default function DetectionModelPanel() {
     }
   };
 
+  // An icon rather than a word, so the button keeps one width in every language.
+  // The word stays in the tooltip and, hidden, in the button's accessible name.
   const statusBadge =
     modelStatus.phase === "ready" ? (
-      <span
-        className="badge bg-success ms-1"
-        style={{ fontSize: "0.6rem", alignSelf: "center", marginTop: "2px" }}
-      >
-        {t.statusReady}
+      <span className="header-btn-status text-success" title={t.statusReady}>
+        <CheckCircle size={14} aria-hidden="true" />
+        <span className="visually-hidden">{t.statusReady}</span>
       </span>
     ) : modelStatus.phase === "loading" ? (
-      <span
-        className="badge bg-warning text-dark ms-1"
-        style={{ fontSize: "0.6rem", alignSelf: "center", marginTop: "2px" }}
-      >
-        {t.statusLoading}
+      <span className="header-btn-status" title={t.statusLoading}>
+        <span className="spinner-border text-warning" aria-hidden="true" />
+        <span className="visually-hidden">{t.statusLoading}</span>
       </span>
     ) : null;
 
@@ -124,7 +122,7 @@ export default function DetectionModelPanel() {
     <div className="position-relative" ref={containerRef}>
       <button
         type="button"
-        className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1"
+        className="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center gap-1 header-btn header-btn--model"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
