@@ -1,8 +1,9 @@
 // The page of the detector regression (bench/detector-regression.mjs). It loads several versions of the app's own
-// utils/yoloDetector.ts (the one of the working tree and ones taken from git) and runs each of them on the same photo.
+// utils/yoloDetector.ts (the one of the working tree and ones taken from git) and runs a function of each of them
+// (detectFromUrl, or another one with the same signature) on the same photo.
 import { CACHE_NAME, MODEL_URL } from "../src/utils/modelCache";
 
-type Detector = { detectFromUrl: (url: string) => Promise<DetectionLike[]> };
+type Detector = (url: string) => Promise<DetectionLike[]>;
 type DetectionLike = {
   confidence: number;
   x1: number;
@@ -20,12 +21,14 @@ type DetectionLike = {
 const detectors = new Map<string, Detector>();
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
-async function init(modelUrl: string, versions: Record<string, string>): Promise<string[]> {
+async function init(modelUrl: string, versions: Record<string, { path: string; fn: string }>): Promise<string[]> {
   // the detector reads the model from the cache, where the model panel of the app puts it
   const cache = await caches.open(CACHE_NAME);
   await cache.put(MODEL_URL, await fetch(modelUrl, { cache: "no-store" }));
-  for (const [name, path] of Object.entries(versions)) {
-    detectors.set(name, (await import(/* @vite-ignore */ path)) as Detector);
+  for (const [name, { path, fn }] of Object.entries(versions)) {
+    const detector = ((await import(/* @vite-ignore */ path)) as Record<string, unknown>)[fn];
+    if (typeof detector !== "function") throw new Error(`${path} has no function ${fn}`);
+    detectors.set(name, detector as Detector);
   }
   return [...detectors.keys()];
 }
@@ -48,7 +51,7 @@ async function run(url: string) {
     };
     for (const [name, detector] of detectors) {
       const t0 = performance.now();
-      const dets = await detector.detectFromUrl(objectUrl);
+      const dets = await detector(objectUrl);
       out[name] = {
         ms: Math.round(performance.now() - t0),
         dets: dets.map((d) => ({

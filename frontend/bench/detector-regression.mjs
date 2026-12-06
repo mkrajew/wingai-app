@@ -3,6 +3,11 @@
 // default), taken out with git archive. Both run the real TypeScript of the app, served by Vite, with the same model.
 //
 //   node bench/detector-regression.mjs [--data <folder>] [--out <folder>] [--old <rev>] [--workers 6] [--folders a,b] [--limit n]
+//                                      [--old-fn <name>] [--new-fn <name>]
+//
+// --old worktree runs the working tree on both sides; --old-fn and --new-fn name the exported function of yoloDetector.ts that a
+// side calls (detectFromUrl by default), e.g. --old worktree --new-fn detectPreciselyFromUrl compares Detect with "Detect more
+// precisely".
 //
 // The results go to <out>/results.jsonl, one line a photo, written as they come; a run that is started again skips the photos that
 // are done (a photo that failed is tried again). bench/detector-compare.mjs compares the two versions and writes the report.
@@ -24,6 +29,8 @@ const args = Object.fromEntries(
 const DATA = resolve(args.data ?? "C:/Users/X/projects/bees/data/raw");
 const OUT = resolve(args.out ?? join(repo, "bench-results", "detector-downscale"));
 const OLD_REV = args.old ?? "main";
+const OLD_FN = args["old-fn"] ?? "detectFromUrl";
+const NEW_FN = args["new-fn"] ?? "detectFromUrl";
 const WORKERS = Number(args.workers ?? 6);
 const LIMIT = args.limit ? Number(args.limit) : Infinity;
 const MODEL = resolve(args.model ?? join(frontend, "public", "models", "detector.onnx"));
@@ -45,21 +52,25 @@ const git = (...a) => {
 const modelSha = createHash("sha256").update(readFileSync(MODEL)).digest("hex");
 if (modelSha !== MODEL_SHA256) throw new Error(`the model ${MODEL} has sha256 ${modelSha}, expected ${MODEL_SHA256}`);
 
-const oldSha = git("rev-parse", OLD_REV).toString().trim();
+const WORKTREE = OLD_REV === "worktree";
+const oldSha = WORKTREE ? "worktree" : git("rev-parse", OLD_REV).toString().trim();
 const newSha = git("rev-parse", "HEAD").toString().trim();
 // the tree of frontend/src: commits that change only the bench or the report keep it
 const newSrc = git("rev-parse", "HEAD:frontend/src").toString().trim();
 const dirty = git("status", "--porcelain", "--", "frontend/src").toString().trim() !== "";
 const tree = join(frontend, "bench", ".trees", oldSha.slice(0, 12));
-if (!existsSync(join(tree, "frontend", "src", "utils", "yoloDetector.ts"))) {
+if (!WORKTREE && !existsSync(join(tree, "frontend", "src", "utils", "yoloDetector.ts"))) {
   mkdirSync(tree, { recursive: true });
   const tar = git("archive", "--format=tar", oldSha, "frontend/src/utils");
   const r = spawnSync("tar", ["-x", "-f", "-"], { input: tar, cwd: tree });
   if (r.status !== 0) throw new Error(`tar: ${r.stderr}`);
 }
 const versions = {
-  old: "/" + relative(frontend, join(tree, "frontend", "src", "utils", "yoloDetector.ts")).replaceAll("\\", "/"),
-  new: "/src/utils/yoloDetector.ts",
+  old: {
+    path: WORKTREE ? "/src/utils/yoloDetector.ts" : "/" + relative(frontend, join(tree, "frontend", "src", "utils", "yoloDetector.ts")).replaceAll("\\", "/"),
+    fn: OLD_FN,
+  },
+  new: { path: "/src/utils/yoloDetector.ts", fn: NEW_FN },
 };
 
 function* walk(dir) {
@@ -73,11 +84,17 @@ const photos = FOLDERS.flatMap((f) => [...walk(join(DATA, f))].map((p) => ({ abs
 
 mkdirSync(OUT, { recursive: true });
 const RESULTS = join(OUT, "results.jsonl");
-const meta = { data: DATA, old: { rev: OLD_REV, sha: oldSha }, new: { sha: newSha, srcTree: newSrc, dirtySrc: dirty }, model: { path: MODEL, sha256: modelSha } };
+const meta = {
+  data: DATA,
+  old: { rev: OLD_REV, sha: oldSha, fn: OLD_FN },
+  new: { sha: newSha, srcTree: newSrc, dirtySrc: dirty, fn: NEW_FN },
+  model: { path: MODEL, sha256: modelSha },
+};
 const metaFile = join(OUT, "meta.json");
 if (existsSync(metaFile)) {
   const before = JSON.parse(readFileSync(metaFile, "utf8"));
-  if (before.old.sha !== oldSha || before.new.srcTree !== newSrc || before.new.dirtySrc || dirty || before.model.sha256 !== modelSha) {
+  const fns = (m) => `${m.old.fn ?? "detectFromUrl"} ${m.new.fn ?? "detectFromUrl"}`;
+  if (before.old.sha !== oldSha || fns(before) !== fns(meta) || before.new.srcTree !== newSrc || before.new.dirtySrc || dirty || before.model.sha256 !== modelSha) {
     throw new Error(`${OUT} holds results of other versions (${JSON.stringify(before)}); give another --out`);
   }
 }

@@ -38,7 +38,7 @@ The app has two screens, **upload** and **review**, and keeps all of its state i
 ### From photos to landmarks
 
 1. **Photos are added.** Each gets a thumbnail (128 px on the long edge) and its size, three photos at a time, so that the browser never decodes full-size photos to draw a list. **Process** stays grey until every photo has both.
-2. **Detect** (optional) runs the detector over the photos one after the other and shows the boxes of every photo as soon as it is done. In the preview window you choose the box that is cropped, exclude boxes, flip or rotate a photo, or extract every wing into a photo of its own.
+2. **Detect** (optional) runs the detector over the photos one after the other and shows the boxes of every photo as soon as it is done. In the preview window you choose the box that is cropped, exclude boxes, flip or rotate a photo, or extract every wing into a photo of its own. **Detect more precisely**, under the arrow next to Extract wings (shown for photos whose longer side is over 2560 px) detects one photo again on its whole and on its four overlapping quarters (`utils/tiledDetection.ts`), where every wing looks twice as big: it finds the wings of a sheet of many that Detect misses, and takes about five times as long.
 3. **Process** runs two stages at the same time, each with four photos at once:
    - *prepare*: the photo is cropped around its main detection and turned horizontal. When a side is chosen, the pose of the wing is read from the pixels and the picture is turned to that side. A crop is shown as soon as it is ready.
    - *analyse*: the picture is sent to `POST /api/analyze` with the chosen model. The answer must hold 38 finite numbers in `coords`, a `check` flag and an `orientation`, otherwise the photo gets an error.

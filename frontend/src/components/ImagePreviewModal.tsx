@@ -4,6 +4,7 @@ import { formatBytes } from "../utils";
 import type { ImageFile, Detection } from "../App";
 import { mainDetectionIndex } from "../utils/mainDetection";
 import { inCheckbox, tagFrame } from "../utils/obb";
+import { canDetectPrecisely } from "../utils/tiledDetection";
 import { useT } from "../i18n";
 
 const CHECKBOX_SIZE = 14;
@@ -17,6 +18,7 @@ export type ImagePreviewModalProps = {
   onRename: (index: number, newName: string) => void;
   onToggleDetections: (index: number) => void;
   onDetectSingle: (index: number) => void;
+  onDetectPrecisely: (index: number) => void;
   onSelectDetection: (imageIndex: number, detIndex: number) => void;
   onToggleDetectionExclusion: (imageIndex: number, detIndex: number) => void;
   onExtractDetections: (imageIndex: number) => void;
@@ -36,6 +38,7 @@ export default function ImagePreviewModal({
   onRename,
   onToggleDetections,
   onDetectSingle,
+  onDetectPrecisely,
   onSelectDetection,
   onToggleDetectionExclusion,
   onExtractDetections,
@@ -61,6 +64,9 @@ export default function ImagePreviewModal({
   const [hoveredDetIndex, setHoveredDetIndex] = useState<number | null>(null);
   const [showConfidence, setShowConfidence] = useState(true);
   const showBoxes = previewImage?.showDetections ?? true;
+  // "Detect more precisely" sits in a menu under the arrow of "Extract wings", for big photos only.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -171,7 +177,27 @@ export default function ImagePreviewModal({
 
   useEffect(() => {
     setHoveredDetIndex(null);
+    setMoreOpen(false);
   }, [previewImage?.previewUrl]);
+
+  // The menu closes on a click outside it, and Escape closes the menu, not the preview.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setMoreOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [moreOpen]);
 
   // The name field takes the name of the photo that is shown, and a new name once it is committed. It does not take it
   // when the photo only gets something else (its thumbnail, its size, its boxes), or a name that is being typed is lost.
@@ -307,6 +333,10 @@ export default function ImagePreviewModal({
   ]);
 
   if (!previewImage) return null;
+
+  const canExtract = (previewImage.detections?.length ?? 0) > 0 && showBoxes;
+  const canPrecise =
+    previewDimensions !== null && canDetectPrecisely(previewDimensions.width, previewDimensions.height);
 
   return (
     <div
@@ -584,41 +614,88 @@ export default function ImagePreviewModal({
               )}
               {t.detect}
             </button>
-          ) : previewImage.detections.length > 0 ? (
+          ) : (
             <div className="d-flex align-items-center gap-2">
-              <button
-                type="button"
-                className={`btn btn-sm d-flex align-items-center gap-2 ${
-                  showBoxes ? "btn-success" : "btn-outline-secondary"
-                }`}
-                onClick={() => {
-                  if (previewIndex !== null) onToggleDetections(previewIndex);
-                }}
-              >
-                <Check size={14} />
-                {showBoxes ? t.boundingBoxesOn : t.boundingBoxesOff}
-              </button>
-              {showBoxes && (
-                <button
-                  type="button"
-                  className={`btn btn-sm ${showConfidence ? "btn-success" : "btn-outline-secondary"}`}
-                  onClick={() => setShowConfidence((prev) => !prev)}
-                >
-                  {showConfidence ? t.confidenceOn : t.confidenceOff}
-                </button>
+              {previewImage.detections.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className={`btn btn-sm d-flex align-items-center gap-2 ${
+                      showBoxes ? "btn-success" : "btn-outline-secondary"
+                    }`}
+                    onClick={() => {
+                      if (previewIndex !== null) onToggleDetections(previewIndex);
+                    }}
+                  >
+                    <Check size={14} />
+                    {showBoxes ? t.boundingBoxesOn : t.boundingBoxesOff}
+                  </button>
+                  {showBoxes && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${showConfidence ? "btn-success" : "btn-outline-secondary"}`}
+                      onClick={() => setShowConfidence((prev) => !prev)}
+                    >
+                      {showConfidence ? t.confidenceOn : t.confidenceOff}
+                    </button>
+                  )}
+                </>
               )}
-              {showBoxes && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-primary"
-                  onClick={() => { if (previewIndex !== null) onExtractDetections(previewIndex); }}
-                >
-                  {t.extractWings}
-                </button>
+              {(canExtract || canPrecise) && (
+                <div className="btn-group position-relative" ref={moreRef}>
+                  {canExtract && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary"
+                      onClick={() => { if (previewIndex !== null) onExtractDetections(previewIndex); }}
+                    >
+                      {t.extractWings}
+                    </button>
+                  )}
+                  {canPrecise && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-primary dropdown-toggle dropdown-toggle-split detect-more-toggle d-flex align-items-center gap-1"
+                        aria-expanded={moreOpen}
+                        aria-label={t.moreOptions}
+                        title={t.moreOptions}
+                        disabled={isDetecting || isTransforming}
+                        onClick={() => setMoreOpen((open) => !open)}
+                      >
+                        {isDetecting && (
+                          <span
+                            className="spinner-border spinner-border-sm"
+                            role="status"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                      {moreOpen && (
+                        <ul
+                          className="dropdown-menu show detect-more-menu"
+                          style={{ top: "100%", right: 0, marginTop: 2 }}
+                        >
+                          <li>
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              title={t.detectPreciselyHint}
+                              onClick={() => {
+                                setMoreOpen(false);
+                                if (previewIndex !== null) onDetectPrecisely(previewIndex);
+                              }}
+                            >
+                              {t.detectPrecisely}
+                            </button>
+                          </li>
+                        </ul>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
             </div>
-          ) : (
-            <div />
           )}
           <button
             type="button"

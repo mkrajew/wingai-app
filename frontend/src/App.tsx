@@ -8,7 +8,7 @@ import LanguageSwitcher from "./components/LanguageSwitcher";
 import ThemeSwitch from "./components/ThemeSwitch";
 import type { ThemeMode } from "./components/ThemeSwitch";
 import WingOptionSwitches from "./components/WingOptionSwitches";
-import { detectFromUrl } from "./utils/yoloDetector";
+import { detectFromUrl, detectPreciselyFromUrl } from "./utils/yoloDetector";
 import type { Detection } from "./utils/yoloDetector";
 import {
   fileKey,
@@ -334,6 +334,37 @@ function App() {
       const dets = await detectFromUrl(img.previewUrl);
       setImageFiles((prev) =>
         prev.map((f, i) => (i === index ? { ...f, detections: dets } : f)),
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unknown error";
+      setDetectionError(message);
+    } finally {
+      setDetection({ inProgress: false, completed: 1, total: 1 });
+    }
+  }
+
+  // "Detect more precisely" in the preview: the photo is detected again on its quarters too (slower), and its new
+  // detections replace the old ones. The selection and the exclusions were made on the old detections, so they go.
+  async function handleDetectPrecisely(index: number) {
+    if (detection.inProgress) return;
+    const img = imageFiles[index];
+    if (!img) return;
+    setDetection({ inProgress: true, completed: 1, total: 1 });
+    setDetectionError(null);
+    try {
+      const dets = await detectPreciselyFromUrl(img.previewUrl);
+      setImageFiles((prev) =>
+        prev.map((f) =>
+          f.id === img.id && f.previewUrl === img.previewUrl
+            ? {
+                ...f,
+                detections: dets,
+                selectedDetectionIndex: undefined,
+                excludedDetections: undefined,
+                showDetections: true,
+              }
+            : f,
+        ),
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
@@ -1361,6 +1392,7 @@ function App() {
             detectionError={detectionError}
             onToggleDetections={handleToggleDetections}
             onDetectSingle={handleDetectSingle}
+            onDetectPrecisely={handleDetectPrecisely}
             onSelectDetection={handleSelectDetection}
             onFlipImage={handleFlipImage}
             onRotateImage={handleRotateImage}

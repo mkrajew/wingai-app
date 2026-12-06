@@ -21,6 +21,7 @@ type UploadImagesProps = {
   detectionError: string | null;
   onToggleDetections: (index: number) => void;
   onDetectSingle: (index: number) => void;
+  onDetectPrecisely: (index: number) => void;
   onFlipImage: (imageIndex: number, direction: "horizontal" | "vertical") => void;
   onRotateImage: (imageIndex: number, direction: "cw" | "ccw") => void;
   onToggleSkipProcessing: (filename: string) => void;
@@ -41,6 +42,7 @@ function UploadImages({
   detectionError,
   onToggleDetections,
   onDetectSingle,
+  onDetectPrecisely,
   onFlipImage,
   onRotateImage,
   onToggleSkipProcessing,
@@ -104,6 +106,7 @@ function UploadImages({
         onRename={renameFile}
         onToggleDetections={onToggleDetections}
         onDetectSingle={onDetectSingle}
+        onDetectPrecisely={onDetectPrecisely}
         onSelectDetection={onSelectDetection}
         onToggleDetectionExclusion={onToggleDetectionExclusion}
         onExtractDetections={onExtractDetections}
