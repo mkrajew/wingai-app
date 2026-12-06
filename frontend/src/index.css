@@ -56,7 +56,7 @@
 
 /* Header buttons keep one width in both languages (EN / PL), so the header does not
    shift when the language changes. Each width fits the longer label with a little room;
-   the detection model one also fits its status badge (Ready / Gotowy / Ładowanie). */
+   the detection model one also fits its status icon. */
 .header-btn {
   white-space: nowrap;
 }
@@ -67,7 +67,18 @@
   width: 5.25rem;
 }
 .header-btn--model {
-  width: 11.25rem;
+  width: 11.5rem;
+}
+/* Status of the detection model: a green check when it is ready, a spinner while it loads */
+.header-btn-status {
+  display: inline-flex;
+  align-items: center;
+}
+.header-btn-status .spinner-border {
+  --bs-spinner-width: 12px;
+  --bs-spinner-height: 12px;
+  --bs-spinner-border-width: 2px;
+  margin: 1px;
 }
 
 /* Progress bars use amber */
