@@ -54,6 +54,22 @@
   --bs-border-color-translucent: rgba(255, 255, 255, 0.1);
 }
 
+/* Header buttons keep one width in both languages (EN / PL), so the header does not
+   shift when the language changes. Each width fits the longer label with a little room;
+   the detection model one also fits its status badge (Ready / Gotowy / Ładowanie). */
+.header-btn {
+  white-space: nowrap;
+}
+.header-btn--lang {
+  width: 4.75rem;
+}
+.header-btn--help {
+  width: 5.25rem;
+}
+.header-btn--model {
+  width: 11.25rem;
+}
+
 /* Progress bars use amber */
 .progress-bar {
   background-color: #ffb800;

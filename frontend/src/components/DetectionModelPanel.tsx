@@ -124,7 +124,7 @@ export default function DetectionModelPanel() {
     <div className="position-relative" ref={containerRef}>
       <button
         type="button"
-        className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1"
+        className="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center gap-1 header-btn header-btn--model"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >

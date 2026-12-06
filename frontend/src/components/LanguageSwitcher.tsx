@@ -40,7 +40,7 @@ export default function LanguageSwitcher() {
     <div ref={containerRef} style={{ position: "relative" }}>
       <button
         type="button"
-        className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1"
+        className="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center gap-1 header-btn header-btn--lang"
         onClick={() => setOpen((v) => !v)}
         aria-label={t.selectLanguage}
         aria-expanded={open}
