@@ -413,11 +413,13 @@ function ReviewImagesContent({
         </div>
       )}
       <div className="d-flex align-items-center w-100 gap-3">
-        <div className="d-flex align-items-center justify-content-between flex-grow-1">
+        {/* When the buttons do not fit next to the heading, they move below it, on the right,
+            instead of breaking their labels onto two lines */}
+        <div className="d-flex flex-wrap align-items-center justify-content-between row-gap-2 flex-grow-1">
           <h3 className="mb-0">
             {t.imageOf(index + 1, images.length)}
           </h3>
-          <div className="d-flex align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2 ms-auto text-nowrap">
             <div className="position-relative">
               {/* Floats to the left of the button, so nothing around it moves */}
               {isDownloading && (
