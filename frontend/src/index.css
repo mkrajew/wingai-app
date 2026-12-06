@@ -83,18 +83,24 @@
   margin: 1px;
 }
 
-/* "Download in progress": pops up in the bottom-right corner for a moment */
-.download-toast {
-  position: fixed;
-  right: 1.5rem;
-  bottom: 1.5rem;
-  z-index: 1080;
-  animation: download-toast-in 0.2s ease-out;
+/* "Download in progress": pops up for a moment to the left of Generate data, as tall as the
+   button, floating so that nothing around it moves */
+.download-notice {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(100% + 0.5rem);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+  animation: download-notice-in 0.2s ease-out;
 }
-@keyframes download-toast-in {
+@keyframes download-notice-in {
   from {
     opacity: 0;
-    transform: translateY(0.5rem);
+    transform: translateX(0.5rem);
   }
   to {
     opacity: 1;
@@ -102,9 +108,35 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .download-toast {
+  .download-notice {
     animation: none;
   }
+}
+
+/* A label with a spinner to its right. Both layers share one grid cell; the hidden one always
+   holds the label and the spinner's room, so the button keeps its size when the spinner shows. */
+.busy-label {
+  display: inline-grid;
+}
+.busy-label > * {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+}
+.busy-label-reserve {
+  visibility: hidden;
+}
+.btn-spinner {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+.spinner-border.btn-spinner {
+  --bs-spinner-width: 0.75rem;
+  --bs-spinner-height: 0.75rem;
+  --bs-spinner-border-width: 2px;
 }
 
 /* Progress bars use amber */

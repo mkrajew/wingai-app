@@ -17,6 +17,7 @@ import {
   zoomView,
 } from "../utils/viewport";
 import ConfirmDialog from "./ConfirmDialog";
+import { Download } from "lucide-react";
 
 type ReviewImagesProps = {
   images: ImageFile[];
@@ -35,7 +36,7 @@ type ReviewImagesProps = {
   onBackToEdit: () => void;
   onReset: () => void;
   onDownloadNotice: () => void;
-  // True while the download notice is shown: the Generate data button spins meanwhile.
+  // True for a moment after a download starts: the Generate data button spins and a notice shows next to it.
   isDownloading: boolean;
   // The two confirmation dialogs are opened from here and from App (the back button of the browser, the logo), so
   // App keeps whether they are open.
@@ -417,27 +418,43 @@ function ReviewImagesContent({
             {t.imageOf(index + 1, images.length)}
           </h3>
           <div className="d-flex align-items-center gap-2">
-            <button
-              type="button"
-              className="btn btn-outline-secondary btn-sm position-relative"
-              onClick={() => setIsGenerateOpen(true)}
-              disabled={disableActions || isDownloading}
-              aria-busy={isDownloading}
-            >
-              {/* The label keeps its room under the spinner, so the button does not change size */}
-              <span className={isDownloading ? "invisible" : undefined}>
-                {t.generateData}
-              </span>
+            <div className="position-relative">
+              {/* Floats to the left of the button, so nothing around it moves */}
               {isDownloading && (
-                <span className="position-absolute top-50 start-50 translate-middle d-flex">
-                  <span
-                    className="spinner-border spinner-border-sm text-warning"
-                    aria-hidden="true"
-                  />
-                  <span className="visually-hidden">{t.downloadInProgress}</span>
-                </span>
+                <div
+                  className="alert alert-success download-notice mb-0 py-0 px-2 small shadow-sm"
+                  role="status"
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>{t.downloadInProgress}</span>
+                </div>
               )}
-            </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => setIsGenerateOpen(true)}
+                disabled={disableActions || isDownloading}
+                aria-busy={isDownloading}
+              >
+                {/* The hidden layer always holds the label and the spinner's room, so the
+                    button keeps one size whether the spinner shows or not */}
+                <span className="busy-label">
+                  <span className="busy-label-reserve" aria-hidden="true">
+                    {t.generateData}
+                    <span className="btn-spinner" />
+                  </span>
+                  <span>
+                    {t.generateData}
+                    {isDownloading && (
+                      <span
+                        className="spinner-border btn-spinner text-warning"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
+                </span>
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-outline-secondary btn-sm"
