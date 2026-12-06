@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Download } from "lucide-react";
 import UploadImages from "./components/UploadImages";
 import ReviewImages from "./components/ReviewImages";
 import ConfirmDialog from "./components/ConfirmDialog";
@@ -1266,7 +1267,7 @@ function App() {
           className="mb-3"
           style={{
             display: "grid",
-            gridTemplateColumns: "auto 1fr auto",
+            gridTemplateColumns: "auto 1fr",
             alignItems: "center",
             columnGap: "0.75rem",
           }}
@@ -1289,15 +1290,6 @@ function App() {
               style={{ height: "100px", width: "auto" }}
             />
           </button>
-          {showDownloadNotice && (
-            <div
-              className="alert alert-success py-2 px-3 mb-0 small"
-              role="status"
-              style={{ justifySelf: "center" }}
-            >
-              {t.downloadInProgress}
-            </div>
-          )}
           <div
             className="d-flex flex-wrap align-items-center justify-content-end row-gap-4"
             // 0.75rem keeps the header on one line down to 1200px, with the wider theme switch
@@ -1415,11 +1407,22 @@ function App() {
             onReset={resetAll}
             onClearCheck={clearCheckForIndex}
             onDownloadNotice={triggerDownloadNotice}
+            isDownloading={showDownloadNotice}
             isEditConfirmOpen={isEditConfirmOpen}
             isResetConfirmOpen={isResetConfirmOpen}
             onEditConfirmOpenChange={setIsEditConfirmOpen}
             onResetConfirmOpenChange={setIsResetConfirmOpen}
           />
+        )}
+        {/* Floats over the page instead of sitting in the header, so the header never shifts */}
+        {showDownloadNotice && (
+          <div
+            className="alert alert-success download-toast mb-0 py-2 px-3 small shadow d-flex align-items-center gap-2"
+            role="status"
+          >
+            <Download size={16} aria-hidden="true" />
+            <span>{t.downloadInProgress}</span>
+          </div>
         )}
         <footer className="mt-4 text-center text-muted small">
           © {new Date().getFullYear()} Mateusz Krajewski

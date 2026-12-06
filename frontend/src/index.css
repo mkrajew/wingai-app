@@ -60,14 +60,16 @@
 .header-btn {
   white-space: nowrap;
 }
+/* min-width rather than width: should a wider system font ever need more room,
+   the button grows a little instead of squeezing its label */
 .header-btn--lang {
-  width: 4.75rem;
+  min-width: 4.75rem;
 }
 .header-btn--help {
-  width: 5.25rem;
+  min-width: 5.25rem;
 }
 .header-btn--model {
-  width: 11.5rem;
+  min-width: 11.5rem;
 }
 /* Status of the detection model: a green check when it is ready, a spinner while it loads */
 .header-btn-status {
@@ -79,6 +81,30 @@
   --bs-spinner-height: 12px;
   --bs-spinner-border-width: 2px;
   margin: 1px;
+}
+
+/* "Download in progress": pops up in the bottom-right corner for a moment */
+.download-toast {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 1080;
+  animation: download-toast-in 0.2s ease-out;
+}
+@keyframes download-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .download-toast {
+    animation: none;
+  }
 }
 
 /* Progress bars use amber */

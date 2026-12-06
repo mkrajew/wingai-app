@@ -35,6 +35,8 @@ type ReviewImagesProps = {
   onBackToEdit: () => void;
   onReset: () => void;
   onDownloadNotice: () => void;
+  // True while the download notice is shown: the Generate data button spins meanwhile.
+  isDownloading: boolean;
   // The two confirmation dialogs are opened from here and from App (the back button of the browser, the logo), so
   // App keeps whether they are open.
   isEditConfirmOpen: boolean;
@@ -69,6 +71,7 @@ function ReviewImagesContent({
   onBackToEdit,
   onReset,
   onDownloadNotice,
+  isDownloading,
   isEditConfirmOpen,
   isResetConfirmOpen,
   onEditConfirmOpenChange,
@@ -416,11 +419,24 @@ function ReviewImagesContent({
           <div className="d-flex align-items-center gap-2">
             <button
               type="button"
-              className="btn btn-outline-secondary btn-sm"
+              className="btn btn-outline-secondary btn-sm position-relative"
               onClick={() => setIsGenerateOpen(true)}
-              disabled={disableActions}
+              disabled={disableActions || isDownloading}
+              aria-busy={isDownloading}
             >
-              {t.generateData}
+              {/* The label keeps its room under the spinner, so the button does not change size */}
+              <span className={isDownloading ? "invisible" : undefined}>
+                {t.generateData}
+              </span>
+              {isDownloading && (
+                <span className="position-absolute top-50 start-50 translate-middle d-flex">
+                  <span
+                    className="spinner-border spinner-border-sm text-warning"
+                    aria-hidden="true"
+                  />
+                  <span className="visually-hidden">{t.downloadInProgress}</span>
+                </span>
+              )}
             </button>
             <button
               type="button"
