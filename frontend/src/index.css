@@ -74,3 +74,37 @@
   border-color: #ffb800;
   box-shadow: 0 0 0 0.25rem rgba(255, 184, 0, 0.25);
 }
+
+/* The arrow next to "Extract wings" turns upside down while its menu is open */
+.detect-more-toggle::after {
+  transition: transform 0.2s ease;
+}
+
+.detect-more-toggle[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detect-more-toggle::after {
+    transition: none;
+  }
+}
+
+/* Its menu looks like the outline button it opens from */
+.detect-more-menu {
+  --bs-dropdown-min-width: 100%;
+  --bs-dropdown-padding-y: 0;
+  --bs-dropdown-font-size: 0.875rem;
+  --bs-dropdown-bg: var(--bs-body-bg);
+  --bs-dropdown-border-color: #ffb800;
+  --bs-dropdown-border-radius: var(--bs-border-radius-sm);
+  --bs-dropdown-item-padding-x: 0.5rem;
+  --bs-dropdown-item-padding-y: 0.25rem;
+  --bs-dropdown-link-color: #c88a00;
+  --bs-dropdown-link-hover-color: #111111;
+  --bs-dropdown-link-hover-bg: #ffb800;
+  --bs-dropdown-link-active-color: #111111;
+  --bs-dropdown-link-active-bg: #e0a400;
+  overflow: hidden;
+  white-space: nowrap;
+}

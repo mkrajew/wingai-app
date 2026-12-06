@@ -656,7 +656,7 @@ export default function ImagePreviewModal({
                     <>
                       <button
                         type="button"
-                        className="btn btn-sm btn-outline-primary dropdown-toggle dropdown-toggle-split d-flex align-items-center gap-1"
+                        className="btn btn-sm btn-outline-primary dropdown-toggle dropdown-toggle-split detect-more-toggle d-flex align-items-center gap-1"
                         aria-expanded={moreOpen}
                         aria-label={t.moreOptions}
                         title={t.moreOptions}
@@ -673,7 +673,7 @@ export default function ImagePreviewModal({
                       </button>
                       {moreOpen && (
                         <ul
-                          className="dropdown-menu show"
+                          className="dropdown-menu show detect-more-menu"
                           style={{ top: "100%", right: 0, marginTop: 2 }}
                         >
                           <li>
